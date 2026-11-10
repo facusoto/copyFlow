@@ -9,6 +9,7 @@ Ojo: pywebview expone también los atributos públicos, por eso todo el estado e
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import subprocess
@@ -319,6 +320,7 @@ class Api:
             fin = {"completa": ing["completa"], "cancelada": ing["cancelada"], "error": ing["error"],
                    "resumen": ing["resumen"], "errores": errores[:20]}
         except Exception as e:                            # espacio insuficiente, disco lleno, etc.
+            logging.exception("La copia falló")
             fin = {"completa": False, "cancelada": False, "error": str(e), "resumen": {}, "errores": []}
         finally:
             self._copiando = False

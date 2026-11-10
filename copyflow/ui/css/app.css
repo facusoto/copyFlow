@@ -1,5 +1,10 @@
 /* copyFlow — estética heredada del diseño original: panel naranja, máscara azul,
    Poppins, bordes oscuros de 2px. */
+@font-face { font-family: "Poppins"; font-weight: 400; font-display: swap; src: url("../fonts/Poppins-Regular.ttf") format("truetype"); }
+@font-face { font-family: "Poppins"; font-weight: 500; font-display: swap; src: url("../fonts/Poppins-Medium.ttf") format("truetype"); }
+@font-face { font-family: "Poppins"; font-weight: 600; font-display: swap; src: url("../fonts/Poppins-SemiBold.ttf") format("truetype"); }
+@font-face { font-family: "Poppins"; font-weight: 700; font-display: swap; src: url("../fonts/Poppins-Bold.ttf") format("truetype"); }
+
 :root {
   --naranja: #FFAF20;
   --naranja-osc: #E89A0C;

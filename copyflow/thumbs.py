@@ -21,9 +21,19 @@ def directorio_cache() -> Path:
 
 
 def buscar_ffmpeg(configurado: str | None = None) -> str | None:
+    """Orden: el que eligió el usuario > el incluido en el ejecutable > el del PATH."""
     if configurado and Path(configurado).is_file():
         return configurado
-    return shutil.which("ffmpeg")
+    incluido = _ffmpeg_incluido()
+    return str(incluido) if incluido else shutil.which("ffmpeg")
+
+
+def _ffmpeg_incluido() -> Path | None:
+    if getattr(sys, "frozen", False):                       # dentro del .exe de PyInstaller
+        candidatos = [Path(sys._MEIPASS) / "ffmpeg" / "ffmpeg.exe"]
+    else:                                                   # desarrollo: vendor/ffmpeg del repo
+        candidatos = [Path(__file__).resolve().parent.parent / "vendor" / "ffmpeg" / "ffmpeg.exe"]
+    return next((c for c in candidatos if c.is_file()), None)
 
 
 class Miniaturas:

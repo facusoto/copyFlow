@@ -5,3 +5,6 @@ productora_audiovisual/app/utils/vericopy
 instance
 .venv/
 .pytest_cache/
+vendor/
+build/
+dist/

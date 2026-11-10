@@ -32,6 +32,18 @@ py -3.14 -m venv .venv
 .venv/Scripts/python -m pytest
 ```
 
+### Ejecutable para Windows
+
+```bash
+.venv/Scripts/python -m pip install pyinstaller pillow
+.venv/Scripts/python packaging/construir.py
+```
+
+Necesita `vendor/ffmpeg/ffmpeg.exe` (build "essentials" de gyan.dev, no está en git). Corre los tests,
+empaqueta con PyInstaller, prueba el `.exe` con `--autotest` y deja `dist/copyFlow-<versión>-windows.zip`.
+El equipo de destino necesita WebView2, que ya viene con Windows 11 y Windows 10 actualizado.
+Si algo falla, el registro queda en `%LOCALAPPDATA%\copyFlow\copyflow.log`.
+
 Para revisar la interfaz sin hardware: servir `copyflow/ui` y abrir `index.html?mock`
 (`&nuevo` muestra el asistente de primer uso; en la consola, `mock.conectar("SONY_B")`).
 
