@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>copyFlow</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <img src="img/copyFlow.svg" alt="copyFlow" class="logo">
+    <ol class="stepper" id="stepper">
+      <li data-paso="1"><span>1</span>Tarjeta</li>
+      <li data-paso="2"><span>2</span>Material y datos</li>
+      <li data-paso="3"><span>3</span>Copia</li>
+      <li data-paso="4"><span>4</span>Listo</li>
+    </ol>
+    <button class="btn btn-ghost" id="btn-config" type="button"></button>
+  </header>
+
+  <!-- Producción abierta: siempre visible mientras se descargan sus tarjetas -->
+  <div class="banda" id="banda" hidden>
+    <div class="banda-texto">
+      <span class="banda-etiqueta">Estás descargando</span>
+      <strong id="banda-nombre"></strong>
+      <span class="banda-tarjetas" id="banda-tarjetas"></span>
+    </div>
+    <button class="btn btn-banda" id="btn-terminar-banda" type="button">Terminé con esta producción</button>
+  </div>
+
+  <!-- ===================== VISTA PRINCIPAL ===================== -->
+  <main class="layout" id="vista-principal" hidden>
+    <section class="panel panel-izq">
+      <div class="mascara" id="mascara">
+        <div class="mascara-icono" id="mascara-icono"></div>
+        <h2>¡Elegí una tarjeta para comenzar a copiar!</h2>
+      </div>
+      <h2 class="panel-titulo">Datos del proyecto</h2>
+      <div id="form-contenido"></div>
+    </section>
+
+    <section class="panel panel-der">
+      <!-- 1. Tarjetas -->
+      <div class="pantalla" id="p-tarjetas">
+        <div class="encabezado">
+          <h2 id="tarjetas-titulo">Tarjetas conectadas</h2>
+        </div>
+        <div class="esperando" id="esperando" hidden>
+          <div class="pulso"></div>
+          <div>
+            <h3 id="esperando-titulo">Conectá la siguiente tarjeta</h3>
+            <p>Apenas la conectes, se abre sola. Si ya terminaste, tocá <b>Terminé con esta producción</b>.</p>
+          </div>
+        </div>
+        <div class="grilla-tarjetas" id="lista-tarjetas"></div>
+        <p class="ayuda" id="tarjetas-ayuda">Conectá la tarjeta de la cámara, el dron o el disco. Aparece sola acá.</p>
+      </div>
+
+      <!-- 2. Material -->
+      <div class="pantalla" id="p-medios" hidden>
+        <div class="encabezado">
+          <button class="btn-icono" id="btn-volver" type="button" title="Elegir otra tarjeta"></button>
+          <div>
+            <h2 id="medios-titulo"></h2>
+            <div class="sub" id="medios-sub"></div>
+          </div>
+        </div>
+        <div id="medios-avisos"></div>
+        <div class="barra-medios">
+          <div class="filtros" id="filtros"></div>
+          <div class="seleccion-acciones">
+            <span id="contador"></span>
+            <button class="btn btn-chico" id="btn-todo" type="button">Seleccionar todo</button>
+            <button class="btn btn-chico" id="btn-nada" type="button">Ninguno</button>
+          </div>
+        </div>
+        <div class="grilla-medios" id="grilla-medios"></div>
+        <p class="ayuda">Tip: hacé clic en un archivo y después Shift + clic en otro para marcar todos los del medio.</p>
+      </div>
+
+      <!-- 3. Copiando -->
+      <div class="pantalla centrada" id="p-copia" hidden>
+        <div class="copia-caja">
+          <h2 id="copia-titulo">Copiando…</h2>
+          <p class="sub" id="copia-destino"></p>
+          <div class="progreso"><div class="progreso-barra" id="copia-barra"></div><span id="copia-porcentaje">0%</span></div>
+          <div class="copia-detalle">
+            <span id="copia-archivo"></span>
+            <span id="copia-restante"></span>
+          </div>
+          <p class="aviso aviso-info">No saques la tarjeta hasta que termine. Cada archivo se copia y se comprueba que haya quedado idéntico.</p>
+          <button class="btn btn-secundario" id="btn-cancelar" type="button">Cancelar copia</button>
+        </div>
+      </div>
+
+      <!-- 4. Listo -->
+      <div class="pantalla centrada" id="p-listo" hidden>
+        <div class="listo-caja" id="listo-caja"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ===================== PRIMER USO ===================== -->
+  <main class="vista-simple" id="vista-bienvenida" hidden></main>
+
+  <!-- ===================== CONFIGURACIÓN ===================== -->
+  <main class="vista-simple" id="vista-config" hidden></main>
+
+  <div class="modal" id="modal" hidden>
+    <div class="modal-caja" role="dialog" aria-modal="true" aria-labelledby="modal-titulo">
+      <h3 id="modal-titulo"></h3>
+      <div id="modal-cuerpo"></div>
+      <div class="modal-acciones" id="modal-acciones"></div>
+    </div>
+  </div>
+  <div class="toast" id="toast" hidden></div>
+
+  <script>if (location.search.includes("mock")) document.write('<script src="js/mock-api.js"><\/script>');</script>
+  <script src="js/app.js"></script>
+</body>
+</html>

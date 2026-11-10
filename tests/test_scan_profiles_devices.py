@@ -59,8 +59,30 @@ def test_candidatos_excluye_sistema_destino_ignorados_y_red(monkeypatch):
     assert [v.raiz for v in res] == ["F:\\"]
 
 
+def test_candidatos_incluye_tarjeta_simulada_aunque_su_disco_este_ignorado(monkeypatch):
+    monkeypatch.setenv("SystemDrive", "C:")
+    vols = [_vol("E:\\", "F465-AEC1", "fijo"), _vol("T:\\", "SUBST-T", "simulada")]
+    res = devices.candidatos(vols, ignorados=["F465-AEC1"], raiz_producciones="E:\\Artemisa")
+    assert [v.raiz for v in res] == ["T:\\"]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="API de Windows")
+def test_subst_real_se_detecta_como_simulada(tmp_path):
+    import string
+    import subprocess
+    usadas = {v.raiz[0] for v in devices.listar_volumenes()}
+    letra = next(l for l in reversed(string.ascii_uppercase[:25]) if l not in usadas)
+    (tmp_path / "Mi tarjeta").mkdir()
+    subprocess.run(["subst", f"{letra}:", str(tmp_path / "Mi tarjeta")], check=True)
+    try:
+        v = next(v for v in devices.listar_volumenes() if v.raiz.startswith(letra))
+        assert (v.tipo, v.serie, v.nombre_visible) == ("simulada", f"SUBST-{letra}", f"Mi tarjeta ({letra}:)")
+    finally:
+        subprocess.run(["subst", f"{letra}:", "/d"], check=True)
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="API de Windows")
 def test_listar_volumenes_windows_real():
     vols = devices.listar_volumenes()
     assert any(v.raiz.upper().startswith("C:") for v in vols)
-    assert all(len(v.serie) == 9 for v in vols)
+    assert all(len(v.serie) == 9 for v in vols if v.tipo != "simulada")

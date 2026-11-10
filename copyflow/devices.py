@@ -40,7 +40,7 @@ def candidatos(volumenes: list[Volumen], ignorados: list[str], raiz_producciones
     ignorados_set = {s.upper() for s in ignorados}
     return [
         v for v in volumenes
-        if v.tipo in ("extraible", "fijo")
+        if v.tipo in ("extraible", "fijo", "simulada")
         and _unidad(v.raiz) not in (sistema, destino)
         and v.serie.upper() not in ignorados_set
     ]
@@ -77,11 +77,28 @@ def _listar_windows() -> list[Volumen]:
             except OSError:
                 continue
             s = serie.value
-            resultado.append(Volumen(raiz, etiqueta.value, f"{s >> 16:04X}-{s & 0xFFFF:04X}", tipo,
-                                     uso.total, uso.free))
+            nombre, numero = etiqueta.value, f"{s >> 16:04X}-{s & 0xFFFF:04X}"
+            carpeta = _destino_subst(k32, raiz[:2])
+            if carpeta:
+                # Unidad creada con `subst` (ej. "Simular tarjeta.bat"): hereda el serial y la
+                # etiqueta del disco real, así que se le da identidad propia para que no quede
+                # escondida si ese disco está ignorado.
+                tipo, nombre, numero = "simulada", Path(carpeta).name or carpeta, f"SUBST-{raiz[0]}"
+            resultado.append(Volumen(raiz, nombre, numero, tipo, uso.total, uso.free))
         return resultado
     finally:
         k32.SetErrorMode(anterior)
+
+
+def _destino_subst(k32, letra: str) -> str | None:
+    """'T:' -> 'E:\\dronitos para probar' si T: es una unidad subst; None si es un disco real."""
+    import ctypes
+
+    buf = ctypes.create_unicode_buffer(1024)
+    if not k32.QueryDosDeviceW(letra, buf, 1024):
+        return None
+    destino = buf.value
+    return destino[4:] if destino.startswith("\\??\\") else None
 
 
 def _listar_generico() -> list[Volumen]:
