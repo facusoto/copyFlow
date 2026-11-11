@@ -18,7 +18,9 @@ def escribir(ruta: Path, contenido: bytes, fecha: datetime | None = None) -> Pat
 
 @pytest.fixture
 def config() -> Config:
-    return Config()
+    # Margen amplio: las tarjetas de prueba tienen fechas fijas de 2026 y los tests no
+    # deben empezar a fallar cuando pase un año.
+    return Config(margen_fecha_dias=36500)
 
 
 @pytest.fixture

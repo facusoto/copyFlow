@@ -18,6 +18,9 @@
       disp: { nombre: "Dron DJI", carpeta: "Drone", reconocido: true }, prefijo: "DJI_00", n: 9, ext: "MP4", grupo: "video", fotos: 4 },
     SONY_B: { raiz: "I:\\", nombre: "SONY (I:)", etiqueta: "SONY", serie: "9C0D-1E2F", tipo: "extraible", total: 128 * GB, libre: 100 * GB,
       disp: { nombre: "Sony", carpeta: "Sony", reconocido: true }, prefijo: "C01", n: 12, ext: "MP4", grupo: "video" },
+    // Cámara con la fecha desconfigurada (todo dice 01/01/1980)
+    GOPRO_MAL: { raiz: "J:\\", nombre: "GOPRO (J:)", etiqueta: "GOPRO", serie: "7777-1980", tipo: "extraible", total: 64 * GB, libre: 40 * GB,
+      disp: { nombre: "GoPro", carpeta: "GoPro", reconocido: true }, prefijo: "GX0100", n: 6, ext: "MP4", grupo: "video", fecha: "1980-01-01" },
   };
   let conectadas = ["SONY_A", "DJI"];
   const internos = [
@@ -33,9 +36,9 @@
   let cancelar = false;
   const copiadas = {};
 
-  const miniatura = (i, grupo) => {
+  const miniatura = (i, grupo, ancho = 320, alto = 180) => {
     const h = (i * 47) % 360;
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(${h},55%,55%)"/><stop offset="1" stop-color="hsl(${(h + 60) % 360},60%,30%)"/></linearGradient></defs><rect width="320" height="180" fill="url(#g)"/><circle cx="${60 + (i * 37) % 200}" cy="${50 + (i * 23) % 80}" r="${20 + (i % 4) * 8}" fill="rgba(255,255,255,.25)"/></svg>`;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${ancho}" height="${alto}" viewBox="0 0 320 180"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(${h},55%,55%)"/><stop offset="1" stop-color="hsl(${(h + 60) % 360},60%,30%)"/></linearGradient></defs><rect width="320" height="180" fill="url(#g)"/><circle cx="${60 + (i * 37) % 200}" cy="${50 + (i * 23) % 80}" r="${20 + (i % 4) * 8}" fill="rgba(255,255,255,.25)"/></svg>`;
     return grupo === "audio" ? null : "data:image/svg+xml;base64," + btoa(svg);
   };
 
@@ -63,18 +66,55 @@
       }
       const t = TARJETAS[k];
       const medios = [];
-      for (let i = 0; i < t.n; i++) medios.push({ id: i, nombre: `${t.prefijo}${String(i + 1).padStart(2, "0")}.${t.ext}`, relativa: `PRIVATE\\M4ROOT\\CLIP\\${t.prefijo}${i + 1}.${t.ext}`, grupo: t.grupo, tamano: (0.3 + (i % 7) * 0.4) * GB, fecha: i < t.n - 2 ? "2026-11-06" : "2026-11-07", acompanantes: 1 });
-      for (let j = 0; j < (t.fotos || 0); j++) medios.push({ id: medios.length, nombre: `DJI_01${j}.JPG`, relativa: `DCIM\\DJI_001\\DJI_01${j}.JPG`, grupo: "imagen", tamano: 8e6, fecha: "2026-11-06", acompanantes: 0 });
+      for (let i = 0; i < t.n; i++) medios.push({ id: i, nombre: `${t.prefijo}${String(i + 1).padStart(2, "0")}.${t.ext}`, relativa: `PRIVATE\\M4ROOT\\CLIP\\${t.prefijo}${i + 1}.${t.ext}`, grupo: t.grupo, tamano: (0.3 + (i % 7) * 0.4) * GB, fecha: t.fecha || (i < t.n - 2 ? "2026-11-06" : "2026-11-07"), acompanantes: 1, fecha_dudosa: t.fecha ? "fabrica" : null });
+      for (let j = 0; j < (t.fotos || 0); j++) medios.push({ id: medios.length, nombre: `DJI_01${j}.JPG`, relativa: `DCIM\\DJI_001\\DJI_01${j}.JPG`, grupo: "imagen", tamano: 8e6, fecha: "2026-11-06", acompanantes: 0, fecha_dudosa: null });
       actual = { k, medios };
       const total = medios.reduce((a, m) => a + m.tamano, 0);
       medios.forEach((m) => setTimeout(() => { const src = miniatura(m.id + t.n, m.grupo); src && actual?.k === k && emitir("miniatura", { id: m.id, src }); }, 300 + m.id * 120));
       const porGrupo = {};
       medios.forEach((m) => (porGrupo[m.grupo] = (porGrupo[m.grupo] || 0) + 1));
       const fechas = {};
-      medios.forEach((m) => (fechas[m.fecha] = (fechas[m.fecha] || 0) + 1));
+      medios.filter((m) => !m.fecha_dudosa).forEach((m) => (fechas[m.fecha] = (fechas[m.fecha] || 0) + 1));
       const sug = Object.values(producciones).filter((p) => p.fecha === "2026-11-06").map(info);
-      return { volumen: vol(k), dispositivo: t.disp, medios, tamano_total: total, por_grupo: porGrupo, fecha_sugerida: "2026-11-06",
-        fechas, ignorados: 2, ya_copiada: copiadas[k] ? info(copiadas[k]) : null, sugerencias: sug };
+      return { volumen: vol(k), dispositivo: t.disp, medios, tamano_total: total, por_grupo: porGrupo,
+        fecha_sugerida: t.fecha ? null : "2026-11-06", fechas, margen_fecha_dias: 365,
+        fechas_dudosas: t.fecha ? [{ fecha: t.fecha, motivo: "fabrica", cantidad: t.n }] : [],
+        ignorados: 2, ya_copiada: copiadas[k] ? info(copiadas[k]) : null, sugerencias: sug };
+    },
+    async vista_rapida(id) {
+      const m = actual?.medios.find((x) => x.id === id);
+      if (!m) return { error: "Ese archivo ya no está disponible." };
+      const grande = (i) => miniatura(i + 7, "video", 1280, 720);
+      if (m.grupo === "imagen") return { tipo: "imagen", url: grande(id) };
+      // El navegador no puede reproducir un video inventado: así se prueba el plan B de fotogramas.
+      return { tipo: "video", url: "no-existe.mp4", fotogramas: [0, 1, 2, 3, 4, 5].map((k) => grande(id * 6 + k)) };
+    },
+    async producciones_entre(desde, hasta) {
+      await espera(150);
+      const ejemplo = [
+        ["JDM", "2026-07-25", "Barcatelli en JDM", 1], ["JDM", "2026-07-03", "JDM y Diagnotruck, animacion", 0],
+        ["Otros", "2026-07-17", "Inmobiliaria Gabriel Gonzalez", 2], ["DiagnoTruck", "2026-09-12", "Transmision capacitacion diesel", 3],
+        ["Detail House", "2026-10-19", "Detail House", 2], ["Detail House", "2026-10-23", "Halloween", 1],
+        ["La Mecca", "2026-10-16", "La Mecca", 3], ["Otros", "2026-10-26", "Pruebas texto", 0],
+        ["La Mecca", "2026-11-03", "La Mecca", 1], ["La Mecca", "2026-11-03", "Muestra de espacios", 2],
+        ["DiagnoTruck", "2026-11-04", "Diagnotruck, paño para curso", 1], ["Detail House", "2026-11-06", "Toxic Shine", 2],
+        ["JDM", "2026-11-06", "Autel alineadora", 0], ["Otros", "2026-11-06", "Prueba de luces", 0],
+      ].map(([cliente, fecha, titulo, n]) => {
+        const p = { cliente, fecha, titulo, descripcion: "", tarjetas: Array.from({ length: n }, () => ({ dispositivo: "Sony", archivos: 40, completa: true })) };
+        p.ruta = info(p).partes.join("\\");
+        return producciones[p.ruta] ||= p;
+      });
+      return [...new Set([...Object.values(producciones), ...ejemplo])]
+        .filter((p) => p.fecha >= desde && p.fecha <= hasta).sort((a, b) => a.fecha.localeCompare(b.fecha)).map(info);
+    },
+    async buscar_producciones(texto) {
+      const n = norm(texto || "");
+      const viejas = [
+        { cliente: "JDM", fecha: "2026-07-25", titulo: "Barcatelli en JDM", descripcion: "", tarjetas: [{ dispositivo: "Sony", archivos: 77, completa: true }] },
+        { cliente: "DiagnoTruck", fecha: "2026-09-12", titulo: "Transmision capacitacion diesel", descripcion: "", tarjetas: [] },
+      ].map((p) => { p.ruta = info(p).partes.join("\\"); producciones[p.ruta] ||= p; return producciones[p.ruta]; });
+      const todas = [...new Set([...Object.values(producciones), ...viejas])].sort((a, b) => b.fecha.localeCompare(a.fecha));
+      return todas.filter((p) => !n || norm(`${p.cliente} ${p.titulo} ${p.fecha} ${p.fecha.split("-").reverse().join("/")}`).includes(n)).map(info);
     },
     async resolver_cliente(texto) {
       const n = norm(texto);
@@ -146,7 +186,7 @@
     async obtener_config() {
       return { raiz: "E:\\Artemisa", grupos: { video: [".mp4", ".mov", ".mxf"], imagen: [".jpg", ".arw", ".dng"], audio: [".wav", ".mp3"], acompanante: [".xml", ".srt", ".lrf"] },
         perfiles: [{ nombre: "Sony", carpeta: "Sony", firmas: ["PRIVATE/M4ROOT"] }, { nombre: "Dron DJI", carpeta: "Drone", firmas: ["DCIM/*/DJI_*"] }],
-        volumenes_ignorados: ignorados, carpetas_no_cliente: ["Prueba sync"], modo_estructura: "aplanar", subcarpetas_nueva_produccion: ["Export"], ffmpeg: null,
+        volumenes_ignorados: ignorados, carpetas_no_cliente: ["Prueba sync"], modo_estructura: "aplanar", subcarpetas_nueva_produccion: ["Export"], ffmpeg: null, margen_fecha_dias: 365,
         discos: await api.discos(), syncthing: { syncthing: true, stignore_ok: false, clientes }, grupos_por_defecto: { video: [".mp4"], imagen: [".jpg"], audio: [".wav"], acompanante: [".xml"] },
         ffmpeg_encontrado: "C:\\Ejecutables_entorno\\ffmpeg.exe" };
     },

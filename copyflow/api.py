@@ -22,6 +22,7 @@ from pathlib import Path
 
 from . import __version__, clients, devices, ingest, naming, production, profiles, scanner
 from . import config as cfg
+from .preview import ServidorVistaPrevia
 from .thumbs import SIN_VENTANA, Miniaturas, buscar_ffmpeg
 
 INTERVALO_TARJETAS = 1.5
@@ -42,6 +43,7 @@ class Api:
         self._pool = ThreadPoolExecutor(max_workers=3)
         self._firma_volumenes = None
         self._activo = True
+        self._servidor: ServidorVistaPrevia | None = None
 
     # --- ciclo de vida (no expuesto) ------------------------------------------------------
 
@@ -183,6 +185,8 @@ class Api:
         e = scanner.escanear(vol.raiz, self._config)
         disp = profiles.identificar(vol.raiz, self._config.perfiles)
         self._escaneo, self._volumen, self._dispositivo = e, vol, disp
+        if self._servidor:
+            self._servidor.publicar(e.medios)
 
         ya = None
         sugerencias = []
@@ -204,11 +208,14 @@ class Api:
             "medios": [{
                 "id": i, "nombre": m.ruta.name, "relativa": str(m.relativa), "grupo": m.grupo,
                 "tamano": m.tamano_total, "fecha": m.fecha.isoformat(), "acompanantes": len(m.acompanantes),
+                "fecha_dudosa": e.motivo_dudoso(m),
             } for i, m in enumerate(e.medios)],
             "tamano_total": e.tamano_total,
             "por_grupo": e.por_grupo(),
             "fecha_sugerida": e.fecha_sugerida().isoformat() if e.fecha_sugerida() else None,
             "fechas": {d.isoformat(): n for d, n in sorted(e.fechas().items())},
+            "fechas_dudosas": [d | {"fecha": d["fecha"].isoformat()} for d in e.fechas_dudosas()],
+            "margen_fecha_dias": e.margen_dias,
             "ignorados": e.ignorados,
             "ya_copiada": ya,
             "sugerencias": sugerencias,
@@ -229,6 +236,15 @@ class Api:
 
         for i, m in enumerate(escaneo.medios):
             self._pool.submit(tarea, i, m)
+
+    def vista_rapida(self, i: int) -> dict:
+        """Lo necesario para mostrar el medio i en la vista rápida (barra espaciadora)."""
+        if self._escaneo is None or not 0 <= i < len(self._escaneo.medios):
+            return {"error": "Ese archivo ya no está disponible."}
+        if self._servidor is None:
+            self._servidor = ServidorVistaPrevia(buscar_ffmpeg(self._config.ffmpeg))
+            self._servidor.publicar(self._escaneo.medios)
+        return self._servidor.info(i)
 
     # --- clientes y destino -----------------------------------------------------------------
 
@@ -342,6 +358,44 @@ class Api:
     def produccion(self, ruta: str) -> dict:
         return self._info_produccion(production.Produccion.abrir(ruta))
 
+    def producciones_entre(self, desde: str, hasta: str) -> list[dict]:
+        """Producciones con fecha entre desde y hasta (ISO, inclusive), para el calendario."""
+        if not self._config.configurada:
+            return []
+        try:
+            d0, d1 = date.fromisoformat(desde), date.fromisoformat(hasta)
+        except ValueError:
+            return []
+        resultado = []
+        for ruta in production.listar(self._config.raiz):
+            fecha, _ = naming.leer_nombre_produccion(ruta.name)
+            if d0 <= fecha <= d1:
+                try:
+                    resultado.append(self._info_produccion(production.Produccion.abrir(ruta)))
+                except (OSError, ValueError, KeyError):
+                    continue
+        return sorted(resultado, key=lambda p: (p["fecha"], p["cliente"].lower(), p["titulo"].lower()))
+
+    def buscar_producciones(self, texto: str = "", limite: int = 40) -> list[dict]:
+        """Producciones existentes (más nuevas primero) que coinciden con cliente, título o fecha.
+        Sirve para sumar material a una producción de varios días aunque ya se haya cerrado."""
+        if not self._config.configurada:
+            return []
+        n = clients.normalizar(texto)
+        resultado = []
+        for ruta in production.listar(self._config.raiz):
+            fecha, titulo = naming.leer_nombre_produccion(ruta.name)
+            pajar = clients.normalizar(f"{ruta.parents[2].name} {titulo} {fecha.isoformat()} {fecha:%d/%m/%Y}")
+            if n and n not in pajar:
+                continue
+            try:
+                resultado.append(self._info_produccion(production.Produccion.abrir(ruta)))
+            except (OSError, ValueError, KeyError):
+                continue
+            if len(resultado) >= limite:
+                break
+        return resultado
+
     # --- utilidades -------------------------------------------------------------------------
 
     def expulsar(self, raiz_volumen: str) -> dict:
@@ -409,6 +463,10 @@ class Api:
         self._config.subcarpetas_nueva_produccion = subcarpetas
         self._config.volumenes_ignorados = self._sin_disco_raiz(datos.get("volumenes_ignorados", []), raiz)
         self._config.ffmpeg = (datos.get("ffmpeg") or "").strip() or None
+        try:
+            self._config.margen_fecha_dias = max(7, min(3650, int(datos.get("margen_fecha_dias", 365))))
+        except (TypeError, ValueError):
+            return {"error": "El margen de fechas tiene que ser un número de días."}
         cfg.guardar(self._config, self._dir)
         self._firma_volumenes = None                      # forzar refresco de tarjetas
         return {"ok": True, "estado": self.estado()}

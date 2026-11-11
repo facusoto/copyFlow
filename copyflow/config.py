@@ -49,6 +49,7 @@ class Config:
     modo_estructura: str = "aplanar"              # "aplanar" | "preservar"
     subcarpetas_nueva_produccion: list[str] = field(default_factory=list)  # ej. ["Export", "Musica"]
     ffmpeg: str | None = None                     # None = buscar en PATH
+    margen_fecha_dias: int = 365                  # material más viejo que esto = fecha dudosa
 
     @property
     def configurada(self) -> bool:

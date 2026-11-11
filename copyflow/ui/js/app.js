@@ -22,6 +22,16 @@ const ICONOS = {
   tarjeta: '<path d="M7 2h8l5 5v13a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z"/><path d="M9 6v3M12 6v3M15 6v3"/>',
   mas: '<path d="M12 5v14M5 12h14"/>',
   pausa: '<rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/>',
+  buscar: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+  calendario: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
+  ojo: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  izq: '<path d="m15 18-6-6 6-6"/>',
+  der: '<path d="m9 18 6-6-6-6"/>',
+};
+const MOTIVO_FECHA = {
+  fabrica: "fecha de fábrica",
+  futuro: "fecha en el futuro",
+  antigua: "más de un año de antigüedad",
 };
 const ic = (n) => `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONOS[n]}</svg>`;
 
@@ -83,8 +93,9 @@ const S = {
 
 // ---------------------------------------------------------------- modal y toast
 let modalAbierto = false;
-function modal({ titulo, cuerpo, acciones, apiladas = false, cerrable = true }) {
+function modal({ titulo, cuerpo, acciones, apiladas = false, cerrable = true, ancha = false }) {
   modalAbierto = true;
+  $(".modal-caja").classList.toggle("ancha", ancha);
   $("#modal-titulo").innerHTML = titulo;
   $("#modal-cuerpo").innerHTML = cuerpo;
   const cont = $("#modal-acciones");
@@ -240,6 +251,7 @@ async function abrirTarjeta(v) {
   if (res.error) { toast(res.error, true); return; }
 
   S.escaneo = res;
+  S.ql.cache = {};
   S.ultimoVolumen = res.volumen;
   S.seleccion = new Set(res.medios.map((m) => m.id));
   S.miniaturas = {};
@@ -247,13 +259,16 @@ async function abrirTarjeta(v) {
   S.ultimoClick = null;
   S.esperandoSiguiente = false;
   S.destino = S.prodAbierta && S.usarAbierta ? S.prodAbierta : null;
-  S.form = { cliente: "", fecha: res.fecha_sugerida || hoy(), titulo: "", descripcion: "", carpeta: res.dispositivo.carpeta };
+  // Si la cámara tiene la fecha mal configurada no se adivina: el usuario la tiene que escribir.
+  const fechaInicial = res.fecha_sugerida || (res.fechas_dudosas.length ? "" : hoy());
+  S.form = { cliente: "", fecha: fechaInicial, titulo: "", descripcion: "", carpeta: res.dispositivo.carpeta };
   S.cliente = { res: null, aliasDe: null, nuevoConfirmado: false };
   pantalla("medios");
   renderMedios();
 }
 
 function volverATarjetas() {
+  cerrarQL();
   S.escaneo = null;
   pantalla("tarjetas");
 }
@@ -277,6 +292,16 @@ function renderMedios() {
     const y = e.ya_copiada;
     avisos.push(`<div class="aviso aviso-ok">${ic("check")}<div><b>Esta tarjeta ya se copió completa</b> en “${esc(y.titulo)}” (${esc(y.cliente)}) el ${fecha(y.cuando)} a las ${hora(y.cuando)}.<br>Si la copiás de nuevo no se duplica nada.</div></div>`);
   }
+  if (e.fechas_dudosas.length) {
+    const n = e.fechas_dudosas.reduce((a, d) => a + d.cantidad, 0);
+    const todas = n === e.medios.length;
+    const lista = e.fechas_dudosas.slice(0, 3).map((d) => `<b>${fecha(d.fecha)}</b> (${MOTIVO_FECHA[d.motivo]})`).join(", ");
+    avisos.push(`<div class="aviso aviso-alerta">${ic("alerta")}<div><b>${todas
+      ? "La cámara parece tener la fecha mal configurada."
+      : `${plural(n, "archivo tiene", "archivos tienen")} una fecha que no parece real.`}</b>
+      La cámara dice: ${lista}${e.fechas_dudosas.length > 3 ? "…" : ""}.<br>
+      ${todas ? "Escribí la fecha real de grabación en el formulario." : "Para sugerir la fecha uso solo el resto del material."}</div></div>`);
+  }
   if (!e.medios.length) {
     avisos.push(`<div class="aviso aviso-alerta">${ic("alerta")}<div><b>No encontré fotos, videos ni audios en esta tarjeta.</b><br>¿Es la tarjeta correcta? Podés revisar los tipos de archivo en Configuración.</div></div>`);
   }
@@ -297,7 +322,9 @@ function renderMedios() {
       <span class="medio-tipo">${esc(ext)}</span>
       <span class="medio-check">${ic("check")}</span>
       <div class="medio-nombre">${esc(m.nombre)}</div>
-      <div class="medio-meta">${bytes(m.tamano)} · ${fecha(m.fecha)}</div>
+      <div class="medio-meta">${bytes(m.tamano)} · ${m.fecha_dudosa
+        ? `<span class="fecha-dudosa" title="Fecha dudosa: ${MOTIVO_FECHA[m.fecha_dudosa]}">${ic("alerta")} ${fecha(m.fecha)}</span>`
+        : fecha(m.fecha)}</div>
     </div>`;
   }).join("");
   actualizarContador();
@@ -336,8 +363,175 @@ $("#grilla-medios").addEventListener("click", (e) => {
 });
 $("#grilla-medios").addEventListener("keydown", (e) => {
   const el = e.target.closest(".medio");
-  if (el && (e.key === " " || e.key === "Enter")) { e.preventDefault(); alternarMedio(el, e.shiftKey); }
+  if (!el) return;
+  if (e.key === "Enter") { e.preventDefault(); alternarMedio(el, e.shiftKey); return; }
+  const destino = vecino(el, e.key);
+  if (destino) { e.preventDefault(); destino.focus(); destino.scrollIntoView({ block: "nearest" }); }
 });
+$("#grilla-medios").addEventListener("dblclick", (e) => {
+  const el = e.target.closest(".medio");
+  if (el) abrirQL(+el.dataset.id);
+});
+$("#grilla-medios").addEventListener("mouseover", (e) => {
+  const el = e.target.closest(".medio");
+  S.hoverId = el ? +el.dataset.id : null;
+});
+$("#grilla-medios").addEventListener("mouseleave", () => (S.hoverId = null));
+
+/** Navegación con flechas en la grilla: izquierda/derecha por orden, arriba/abajo por columna. */
+function vecino(el, tecla) {
+  const todos = $$("#grilla-medios .medio");
+  const i = todos.indexOf(el);
+  if (tecla === "ArrowLeft") return todos[i - 1];
+  if (tecla === "ArrowRight") return todos[i + 1];
+  if (tecla !== "ArrowUp" && tecla !== "ArrowDown") return null;
+  const x = el.offsetLeft;
+  const filaDestino = tecla === "ArrowDown"
+    ? todos.slice(i + 1).find((o) => o.offsetTop > el.offsetTop)?.offsetTop
+    : todos.slice(0, i).reverse().find((o) => o.offsetTop < el.offsetTop)?.offsetTop;
+  if (filaDestino == null) return null;
+  const fila = todos.filter((o) => o.offsetTop === filaDestino);
+  return fila.reduce((a, b) => (Math.abs(b.offsetLeft - x) < Math.abs(a.offsetLeft - x) ? b : a));
+}
+
+// ---------------------------------------------------------------- vista rápida (barra espaciadora)
+S.hoverId = null;
+S.ql = { abierto: false, id: null, cache: {} };
+
+function idParaVistaRapida() {
+  const foco = document.activeElement?.closest?.(".medio");
+  if (foco) return +foco.dataset.id;
+  if (S.hoverId != null) return S.hoverId;
+  if (S.ultimoClick != null) return S.ultimoClick;
+  return mediosVisibles()[0]?.id ?? null;
+}
+
+async function abrirQL(id) {
+  if (id == null || !S.escaneo) return;
+  S.ql.abierto = true;
+  $("#ql").hidden = false;
+  $("#ql-cerrar").innerHTML = ic("cruz");
+  $("#ql-ant").innerHTML = ic("izq");
+  $("#ql-sig").innerHTML = ic("der");
+  await mostrarQL(id);
+}
+
+function cerrarQL() {
+  if (!S.ql.abierto) return;
+  S.ql.abierto = false;
+  detenerQL();
+  $("#ql").hidden = true;
+  // Dejar el foco en el archivo que se estaba viendo, para seguir con el teclado.
+  const el = $(`#grilla-medios .medio[data-id="${S.ql.id}"]`);
+  if (el) { el.focus({ preventScroll: true }); el.scrollIntoView({ block: "nearest" }); }
+}
+
+function detenerQL() {
+  $$("#ql-contenido video, #ql-contenido audio").forEach((m) => { m.pause(); m.removeAttribute("src"); m.load(); });
+  $("#ql-contenido").innerHTML = "";
+}
+
+function moverQL(paso) {
+  const ids = mediosVisibles().map((m) => m.id);
+  const i = ids.indexOf(S.ql.id) + paso;
+  if (i >= 0 && i < ids.length) mostrarQL(ids[i]);
+}
+
+function pintarIncluirQL() {
+  const b = $("#ql-incluir");
+  const sel = S.seleccion.has(S.ql.id);
+  b.className = `btn ${sel ? "incluido" : "excluido"}`;
+  b.innerHTML = sel ? `${ic("check")} Se va a copiar` : "No se va a copiar (Enter para incluir)";
+}
+
+async function mostrarQL(id) {
+  const m = S.escaneo.medios.find((x) => x.id === id);
+  if (!m) return;
+  S.ql.id = id;
+  detenerQL();
+  const ids = mediosVisibles().map((x) => x.id);
+  const pos = ids.indexOf(id);
+  $("#ql-nombre").textContent = m.nombre;
+  $("#ql-meta").textContent = `${pos + 1} de ${ids.length} · ${bytes(m.tamano)} · ${fecha(m.fecha)}${m.fecha_dudosa ? " (fecha dudosa)" : ""} · ${m.relativa}`;
+  $("#ql-ant").disabled = pos <= 0;
+  $("#ql-sig").disabled = pos >= ids.length - 1;
+  pintarIncluirQL();
+  const cont = $("#ql-contenido");
+  cont.innerHTML = `<div class="ql-cargando">Cargando…</div>`;
+
+  const info = S.ql.cache[id] || (S.ql.cache[id] = await api.vista_rapida(id));
+  if (S.ql.id !== id || !S.ql.abierto) return;          // ya se movió a otro
+  if (info.error) { cont.innerHTML = mensajeQL("alerta", esc(info.error)); return; }
+
+  if (info.tipo === "imagen") {
+    const img = new Image();
+    img.alt = m.nombre;
+    img.onerror = () => {
+      cont.innerHTML = S.miniaturas[id]
+        ? `<img src="${S.miniaturas[id]}" alt=""><p class="ql-mensaje">Solo tengo la miniatura de esta foto.</p>`
+        : mensajeQL("imagen", "No se puede mostrar esta foto acá, pero se va a copiar igual.");
+    };
+    img.src = info.url;
+    cont.innerHTML = "";
+    cont.appendChild(img);
+  } else if (info.tipo === "audio") {
+    cont.innerHTML = `<div class="ql-audio">${ic("audio")}<audio controls autoplay src="${info.url}"></audio></div>`;
+    $("audio", cont).onerror = () => { cont.innerHTML = mensajeQL("audio", "Este formato de audio no se puede escuchar acá, pero se va a copiar igual."); };
+  } else {
+    const v = document.createElement("video");
+    v.controls = true;
+    v.autoplay = true;
+    v.playsInline = true;
+    const plan_b = () => { if (S.ql.id === id) mostrarFotogramas(info, m); };
+    v.onerror = plan_b;
+    // Algunos códecs (ej. HEVC sin la extensión de Windows) cargan pero sin imagen.
+    v.onloadedmetadata = () => { if (!v.videoWidth) plan_b(); };
+    v.src = info.url;
+    cont.innerHTML = "";
+    cont.appendChild(v);
+  }
+}
+
+function mostrarFotogramas(info, m) {
+  detenerQL();
+  const cont = $("#ql-contenido");
+  if (!info.fotogramas?.length) {
+    cont.innerHTML = mensajeQL("video", "Este formato de video no se puede reproducir acá, pero se va a copiar igual.");
+    return;
+  }
+  cont.innerHTML = `<div class="ql-fotogramas">
+    <p>Este formato (${esc(m.nombre.split(".").pop().toUpperCase())}) no se puede reproducir acá. Te muestro ${info.fotogramas.length} fotogramas del video.</p>
+    <div class="ql-grilla">${info.fotogramas.map((u) => `<img src="${u}" alt="" loading="eager">`).join("")}</div>
+  </div>`;
+}
+
+const mensajeQL = (icono, texto) => `<div class="ql-mensaje">${ic(icono)}<p>${texto}</p></div>`;
+
+$("#ql-cerrar").addEventListener("click", cerrarQL);
+$("#ql-ant").addEventListener("click", () => moverQL(-1));
+$("#ql-sig").addEventListener("click", () => moverQL(1));
+$("#ql-incluir").addEventListener("click", () => {
+  S.seleccion.has(S.ql.id) ? S.seleccion.delete(S.ql.id) : S.seleccion.add(S.ql.id);
+  pintarSeleccion();
+  pintarIncluirQL();
+});
+
+// En fase de captura: así Espacio cierra la vista rápida aunque el foco esté en el reproductor.
+document.addEventListener("keydown", (e) => {
+  if (S.ql.abierto) {
+    const acciones = {
+      " ": cerrarQL, Escape: cerrarQL,
+      ArrowLeft: () => moverQL(-1), ArrowRight: () => moverQL(1),
+      Enter: () => $("#ql-incluir").click(),
+    };
+    if (acciones[e.key]) { e.preventDefault(); e.stopPropagation(); acciones[e.key](); }
+    return;
+  }
+  if (e.key !== " " || S.vista !== "principal" || S.pantalla !== "medios" || modalAbierto) return;
+  if (e.target.closest?.("input, textarea, select, button, [contenteditable]")) return;
+  e.preventDefault();
+  abrirQL(idParaVistaRapida());
+}, true);
 $("#btn-todo").addEventListener("click", () => { mediosVisibles().forEach((m) => S.seleccion.add(m.id)); pintarSeleccion(); });
 $("#btn-nada").addEventListener("click", () => { mediosVisibles().forEach((m) => S.seleccion.delete(m.id)); pintarSeleccion(); });
 
@@ -391,17 +585,131 @@ function destinoHTML(p, editable) {
     <div class="sub">${esc(p.cliente)} · ${fecha(p.fecha)}</div>
     ${p.descripcion ? `<p class="sub">${esc(p.descripcion)}</p>` : ""}
     ${tarjetas.length ? `<ul>${tarjetas.map((t) => `<li>${ic("check")} ${esc(t.dispositivo)} · ${plural(t.archivos, "archivo", "archivos")}</li>`).join("")}</ul>` : ""}
-    ${editable ? `<button type="button" class="btn-link" id="btn-otra-prod">No, es de otra producción</button>` : ""}
+    ${editable && S.escaneo?.fecha_sugerida && Math.abs(diasEntre(S.escaneo.fecha_sugerida, p.fecha)) > 1
+      ? `<div class="pista">${ic("info")} Este material es del <b>${fecha(S.escaneo.fecha_sugerida)}</b> y la producción del ${fecha(p.fecha)}. Se suma igual a esta carpeta (producción de varios días).</div>` : ""}
+    ${editable ? `<div class="destino-acciones">
+      <p>¿No es de esta producción?</p>
+      <button type="button" class="btn btn-chico" id="btn-cambiar-prod">${ic("calendario")} Elegir otra producción</button>
+      <button type="button" class="btn btn-chico" id="btn-otra-prod">${ic("mas")} Es una producción nueva</button>
+    </div>` : ""}
   </div>`;
 }
 
 function sugerenciasHTML() {
   const sug = (S.escaneo.sugerencias || []).filter((p) => p.ruta !== S.prodAbierta?.ruta || !S.usarAbierta);
-  if (!sug.length) return "";
   return `<div class="otras-producciones">
     <p>¿Es parte de una producción que ya existe?</p>
     ${sug.slice(0, 3).map((p, i) => `<button type="button" class="otra-prod" data-i="${i}"><b>${esc(p.titulo)}</b><small>${esc(p.cliente)} · ${fecha(p.fecha)}</small></button>`).join("")}
+    <button type="button" class="btn btn-chico btn-buscar-prod" id="btn-buscar-prod">${ic("calendario")} ${sug.length ? "Elegir otra en el calendario…" : "Elegir una producción en el calendario…"}</button>
   </div>`;
+}
+
+// ---------------------------------------------------------------- calendario de producciones
+const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+const DIAS_SEMANA = ["Lu", "Ma", "Mi", "Ju", "Vi", "Sá", "Do"];
+const DIAS_LARGOS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
+const isoLocal = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const fechaLarga = (iso) => {
+  const d = new Date(`${iso}T12:00`);
+  return `${DIAS_LARGOS[d.getDay()]} ${d.getDate()} de ${MESES[d.getMonth()]}`;
+};
+
+/** Días que muestra la grilla de un mes: siempre 6 semanas desde el lunes, así el calendario
+ *  tiene el mismo alto todos los meses y las flechas no se mueven al navegar. */
+function diasDeLaGrilla(anio, mes) {
+  const primero = new Date(anio, mes - 1, 1);
+  const d = new Date(primero);
+  d.setDate(1 - ((primero.getDay() + 6) % 7));
+  const dias = [];
+  for (let i = 0; i < 42; i++, d.setDate(d.getDate() + 1)) dias.push(isoLocal(d));
+  return dias;
+}
+
+function elegirProduccionEnCalendario() {
+  const material = S.escaneo?.fecha_sugerida || null;
+  const base = material || hoy();
+  const st = { anio: +base.slice(0, 4), mes: +base.slice(5, 7), dia: null, prods: [] };
+
+  modal({
+    titulo: "¿De qué producción es este material?",
+    cuerpo: `<p>Tocá el día de la producción. <span class="cal-ley"><span class="cal-muestra naranja"></span> tiene producciones</span>
+      ${material ? `<span class="cal-ley"><span class="cal-muestra azul"></span> día de este material</span>` : ""}</p>
+      <div id="cal"></div><div id="cal-dia" class="cal-panel-dia"></div>`,
+    acciones: [{ texto: "Cancelar", clase: "btn-secundario" }],
+    ancha: true,
+  });
+
+  const elegir = (p) => { S.destino = p; cerrarModal(); renderForm(); };
+
+  async function cargar() {
+    const dias = diasDeLaGrilla(st.anio, st.mes);
+    $("#cal").innerHTML = `<div class="cal-cargando">Cargando ${MESES[st.mes - 1]}…</div>`;
+    st.prods = await api.producciones_entre(dias[0], dias[dias.length - 1]);
+    const delMes = (iso) => +iso.slice(5, 7) === st.mes;
+    const conProd = new Set(st.prods.map((p) => p.fecha));
+    if (!st.dia || !conProd.has(st.dia)) {
+      // Elegir solo: el día del material si tiene producciones; si no, el último del mes con producciones.
+      st.dia = material && conProd.has(material) ? material
+        : [...conProd].filter(delMes).sort().pop() || null;
+    }
+    pintar();
+  }
+
+  function pintar() {
+    const dias = diasDeLaGrilla(st.anio, st.mes);
+    const porDia = {};
+    st.prods.forEach((p) => (porDia[p.fecha] ||= []).push(p));
+    const enMesMaterial = material && +material.slice(0, 4) === st.anio && +material.slice(5, 7) === st.mes;
+    const hayEnMes = dias.some((d) => +d.slice(5, 7) === st.mes && porDia[d]);
+    $("#cal").innerHTML = `
+      <div class="cal-cab">
+        <button type="button" class="btn-icono" id="cal-ant" title="Mes anterior">${ic("izq")}</button>
+        <div class="cal-mes">${MESES[st.mes - 1][0].toUpperCase()}${MESES[st.mes - 1].slice(1)} ${st.anio}
+          ${material && !enMesMaterial ? `<button type="button" class="btn btn-chico" id="cal-volver">Ir al mes del material</button>` : ""}</div>
+        <button type="button" class="btn-icono" id="cal-sig" title="Mes siguiente">${ic("der")}</button>
+      </div>
+      <div class="cal-grilla">
+        ${DIAS_SEMANA.map((d) => `<div class="cal-sem">${d}</div>`).join("")}
+        ${dias.map((d) => {
+          const ps = porDia[d] || [];
+          const clases = ["cal-dia",
+            +d.slice(5, 7) !== st.mes && "fuera", ps.length && "con-prod", d === st.dia && "sel",
+            d === material && "material", d === hoy() && "hoy"].filter(Boolean).join(" ");
+          return `<button type="button" class="${clases}" data-dia="${d}"${ps.length ? "" : " disabled"}
+              title="${ps.map((p) => esc(`${p.cliente} · ${p.titulo}`)).join("\n")}">
+            <span class="num">${+d.slice(8)}</span>
+            ${ps.slice(0, 2).map((p) => `<span class="etq">${esc(p.cliente)}</span>`).join("")}
+            ${ps.length > 2 ? `<span class="etq mas">+${ps.length - 2} más</span>` : ""}
+          </button>`;
+        }).join("")}
+      </div>
+      ${hayEnMes ? "" : `<p class="sub cal-vacio">No hay producciones en ${MESES[st.mes - 1]}. Usá las flechas para ir a otro mes.</p>`}`;
+
+    const del = st.dia ? porDia[st.dia] || [] : [];
+    $("#cal-dia").innerHTML = del.length
+      ? `<h4>${fechaLarga(st.dia)}</h4>${del.map((p, i) => {
+          const n = p.tarjetas.filter((t) => t.completa).length;
+          return `<button type="button" class="otra-prod grande" data-i="${i}"><b>${esc(p.titulo)}</b>
+            <small>${esc(p.cliente)}${n ? ` · ${plural(n, "tarjeta copiada", "tarjetas copiadas")}` : ""}</small></button>`;
+        }).join("")}`
+      : "";
+
+    $("#cal-ant").onclick = () => mover(-1);
+    $("#cal-sig").onclick = () => mover(1);
+    $("#cal-volver")?.addEventListener("click", () => { st.anio = +material.slice(0, 4); st.mes = +material.slice(5, 7); st.dia = null; cargar(); });
+    $$("#cal .cal-dia.con-prod").forEach((b) => (b.onclick = () => { st.dia = b.dataset.dia; pintar(); }));
+    $$("#cal-dia .otra-prod").forEach((b) => (b.onclick = () => elegir(del[+b.dataset.i])));
+  }
+
+  function mover(paso) {
+    st.mes += paso;
+    if (st.mes < 1) { st.mes = 12; st.anio--; }
+    if (st.mes > 12) { st.mes = 1; st.anio++; }
+    st.dia = null;
+    cargar();
+  }
+
+  cargar();
 }
 
 function camposHTML(deshabilitado) {
@@ -451,7 +759,8 @@ function enlazarForm() {
     el.addEventListener("input", () => { S.form[campo] = el.value; extra && extra(); actualizarPrevia(); actualizarBotonCopiar(); });
   };
   bind("#f-cliente", "cliente", () => { S.cliente = { res: null, aliasDe: null, nuevoConfirmado: false }; pintarPistaCliente(); resolverCliente(); });
-  bind("#f-fecha", "fecha", pintarPistaFecha);
+  bind("#f-fecha", "fecha");
+  $("#f-fecha")?.addEventListener("change", pintarPistaFecha);   // no re-pintar mientras tipea
   bind("#f-titulo", "titulo");
   bind("#f-descripcion", "descripcion");
   bind("#f-carpeta", "carpeta");
@@ -461,6 +770,8 @@ function enlazarForm() {
     S.destino = sug[+b.dataset.i];
     renderForm();
   }));
+  $("#btn-buscar-prod")?.addEventListener("click", elegirProduccionEnCalendario);
+  $("#btn-cambiar-prod")?.addEventListener("click", elegirProduccionEnCalendario);
   $("#btn-copiar")?.addEventListener("click", iniciarCopia);
   if (S.form.cliente && !S.cliente.res) resolverCliente();
 }
@@ -515,19 +826,27 @@ function pintarPistaFecha() {
   if (!el || !S.escaneo) return;
   const sug = S.escaneo.fecha_sugerida;
   const dias = Object.keys(S.escaneo.fechas || {});
+  const dudosas = S.escaneo.fechas_dudosas || [];
   let html = "";
-  if (sug && S.form.fecha && Math.abs(diasEntre(S.form.fecha, sug)) > 1) {
+  if (!sug && dudosas.length) {
+    // Material viejo de verdad (no de fábrica ni del futuro): ofrecer usar esa fecha igual.
+    const antigua = dudosas.filter((d) => d.motivo === "antigua").sort((a, b) => b.cantidad - a.cantidad)[0];
+    html = S.form.fecha ? "" : `<div class="pista alerta">${ic("alerta")} No sé cuándo se grabó: la cámara tiene la fecha mal. <b>Escribí la fecha real.</b>
+      ${antigua ? `<div class="acciones"><button type="button" class="btn btn-chico" id="btn-usar-fecha" data-fecha="${antigua.fecha}">Es material viejo: usar ${fecha(antigua.fecha)}</button></div>` : ""}</div>`;
+  } else if (sug && S.form.fecha && Math.abs(diasEntre(S.form.fecha, sug)) > 1) {
     html = `<div class="pista alerta">${ic("alerta")} El material de esta tarjeta se grabó el <b>${fecha(sug)}</b>.
       <div class="acciones"><button type="button" class="btn btn-chico btn-primario" id="btn-usar-fecha">Usar ${fecha(sug)}</button></div></div>`;
   } else if (dias.length > 1) {
     html = `<div class="pista">Hay material de ${dias.length} días distintos (${dias.slice(0, 3).map(fecha).join(", ")}${dias.length > 3 ? "…" : ""}).</div>`;
   }
   el.innerHTML = html;
-  $("#btn-usar-fecha")?.addEventListener("click", () => {
-    S.form.fecha = sug;
-    $("#f-fecha").value = sug;
+  $("#btn-usar-fecha")?.addEventListener("click", (ev) => {
+    const elegida = ev.currentTarget.dataset.fecha || sug;
+    S.form.fecha = elegida;
+    $("#f-fecha").value = elegida;
     pintarPistaFecha();
     actualizarPrevia();
+    actualizarBotonCopiar();
   });
 }
 
@@ -899,6 +1218,10 @@ function renderConfig() {
         <span>Juntar todo en la carpeta del dispositivo <small>Recomendado. Ej: Producción\\Sony\\C0001.MP4</small></span></label>
       <label class="opcion"><input type="radio" name="modo" value="preservar"${c.modo_estructura === "preservar" ? " checked" : ""}>
         <span>Mantener las carpetas de la tarjeta <small>Ej: Producción\\Sony\\PRIVATE\\M4ROOT\\CLIP\\C0001.MP4</small></span></label>
+      <h3 style="font-size:15px;margin:16px 0 6px">Fechas dudosas</h3>
+      <p class="desc">Avisar que la cámara puede tener la fecha mal si el material dice tener más de
+        <input type="number" min="7" max="3650" id="c-margen" class="entrada entrada-numero" value="${esc(c.margen_fecha_dias)}"> días
+        (también si dice ser de antes del 2000 o del futuro).</p>
       <h3 style="font-size:15px;margin:16px 0 6px">Subcarpetas para cada producción nueva</h3>
       <div class="chips" data-subcarpetas>
         ${c.subcarpetas_nueva_produccion.map((s) => `<span class="chip">${esc(s)}<button type="button" data-quitar="${esc(s)}" aria-label="Quitar ${esc(s)}">×</button></span>`).join("")}
@@ -929,6 +1252,7 @@ function leerPerfiles() {
     p.firmas = $('[data-k="firmas"]', tr).value.split(",").map((s) => s.trim()).filter(Boolean);
   });
   S.conf.ffmpeg = $("#c-ffmpeg").value;
+  S.conf.margen_fecha_dias = +$("#c-margen").value || 365;
 }
 
 function enlazarConfig() {

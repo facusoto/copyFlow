@@ -33,7 +33,7 @@ class VentanaFalsa:
 @pytest.fixture
 def entorno(tmp_path, raiz, tarjeta_sony, monkeypatch):
     dir_conf = tmp_path / "appdata"
-    c = cfg.Config(raiz=str(raiz))
+    c = cfg.Config(raiz=str(raiz), margen_fecha_dias=36500)
     cfg.guardar(c, dir_conf)
     vol = Volumen(str(tarjeta_sony), "SONY", "1A2B-3C4D", "extraible", 10**11, 10**10)
     monkeypatch.setattr(api_mod.devices, "listar_volumenes", lambda: [vol])

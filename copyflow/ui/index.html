@@ -75,7 +75,7 @@
           </div>
         </div>
         <div class="grilla-medios" id="grilla-medios"></div>
-        <p class="ayuda">Tip: hacé clic en un archivo y después Shift + clic en otro para marcar todos los del medio.</p>
+        <p class="ayuda"><kbd>Espacio</kbd> o doble clic: ver el archivo · Clic o <kbd>Enter</kbd>: incluir/excluir · <kbd>Shift</kbd> + clic: marcar un rango · Flechas: moverse</p>
       </div>
 
       <!-- 3. Copiando -->
@@ -105,6 +105,24 @@
 
   <!-- ===================== CONFIGURACIÓN ===================== -->
   <main class="vista-simple" id="vista-config" hidden></main>
+
+  <!-- Vista rápida (barra espaciadora) -->
+  <div class="ql" id="ql" hidden role="dialog" aria-modal="true" aria-labelledby="ql-nombre">
+    <div class="ql-barra">
+      <div class="ql-titulo">
+        <b id="ql-nombre"></b>
+        <span id="ql-meta"></span>
+      </div>
+      <button type="button" class="btn" id="ql-incluir"></button>
+      <button type="button" class="btn-icono ql-cerrar" id="ql-cerrar" title="Cerrar (Espacio o Esc)"></button>
+    </div>
+    <div class="ql-escena">
+      <button type="button" class="ql-nav" id="ql-ant" title="Anterior (←)"></button>
+      <div class="ql-contenido" id="ql-contenido"></div>
+      <button type="button" class="ql-nav" id="ql-sig" title="Siguiente (→)"></button>
+    </div>
+    <div class="ql-pie"><kbd>Espacio</kbd> o <kbd>Esc</kbd> cerrar · <kbd>←</kbd> <kbd>→</kbd> anterior / siguiente · <kbd>Enter</kbd> incluir o excluir de la copia</div>
+  </div>
 
   <div class="modal" id="modal" hidden>
     <div class="modal-caja" role="dialog" aria-modal="true" aria-labelledby="modal-titulo">

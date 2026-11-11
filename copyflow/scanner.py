@@ -5,7 +5,7 @@ import hashlib
 import os
 from collections import Counter
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from .config import Config
@@ -25,11 +25,26 @@ class Medio:
 
     @property
     def fecha(self) -> date:
-        return datetime.fromtimestamp(self.mtime).date()
+        try:
+            return datetime.fromtimestamp(self.mtime).date()
+        except (OSError, OverflowError, ValueError):
+            # Windows no acepta timestamps negativos: 01/01/1970 en hora argentina lo es.
+            return date(1970, 1, 1)
 
     @property
     def tamano_total(self) -> int:
         return self.tamano + sum(p.stat().st_size for p in self.acompanantes)
+
+
+def motivo_fecha_dudosa(d: date, hoy: date, margen_dias: int) -> str | None:
+    """Cámaras desconfiguradas: 'fabrica' (1970, 1980, <2000), 'futuro' o 'antigua' (> margen)."""
+    if d.year < 2000:
+        return "fabrica"
+    if d > hoy + timedelta(days=1):
+        return "futuro"
+    if d < hoy - timedelta(days=margen_dias):
+        return "antigua"
+    return None
 
 
 @dataclass
@@ -37,6 +52,8 @@ class Escaneo:
     origen: Path
     medios: list[Medio]
     ignorados: int             # archivos que no son medios ni acompañantes
+    hoy: date = field(default_factory=date.today)
+    margen_dias: int = 365
 
     @property
     def tamano_total(self) -> int:
@@ -45,11 +62,19 @@ class Escaneo:
     def por_grupo(self) -> dict[str, int]:
         return dict(Counter(m.grupo for m in self.medios))
 
+    def motivo_dudoso(self, m: Medio) -> str | None:
+        return motivo_fecha_dudosa(m.fecha, self.hoy, self.margen_dias)
+
     def fechas(self) -> Counter:
-        return Counter(m.fecha for m in self.medios)
+        """Fechas creíbles del material (las de cámaras desconfiguradas quedan afuera)."""
+        return Counter(m.fecha for m in self.medios if not self.motivo_dudoso(m))
+
+    def fechas_dudosas(self) -> list[dict]:
+        c = Counter((m.fecha, self.motivo_dudoso(m)) for m in self.medios if self.motivo_dudoso(m))
+        return [{"fecha": f, "motivo": mot, "cantidad": n} for (f, mot), n in sorted(c.items())]
 
     def fecha_sugerida(self) -> date | None:
-        """La fecha en que se grabó la mayor parte del material."""
+        """La fecha en que se grabó la mayor parte del material creíble; None si no hay ninguna."""
         c = self.fechas()
         return c.most_common(1)[0][0] if c else None
 
@@ -89,7 +114,7 @@ def escanear(origen: Path | str, config: Config) -> Escaneo:
                 ignorados += 1
 
     _asociar_acompanantes(medios, acompanantes)
-    return Escaneo(origen, medios, ignorados)
+    return Escaneo(origen, medios, ignorados, margen_dias=config.margen_fecha_dias)
 
 
 def _asociar_acompanantes(medios: list[Medio], acompanantes: list[Path]) -> None:
