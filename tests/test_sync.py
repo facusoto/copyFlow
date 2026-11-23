@@ -111,6 +111,37 @@ def test_estados_en_ambos_lados():
     assert e2[ALMAGRO]["estado"] == "sincronizando"          # elegida, todavía no bajó
 
 
+def test_avance_sale_del_disco_y_no_de_los_pendientes():
+    """Caso real: tras elegir producciones, Syncthing revisa la carpeta y la lista de pendientes
+    crece de a poco (el % bajaba de 100 a 0). El avance tiene que salir de lo que ya está en disco."""
+    rel = "La Mecca/2026/11 - Noviembre/2026-11-03 - Muestra"
+    g = {rel: {"tamano": 300, "archivos": 3, "conflictos": [],
+               "lista": {"Sony/A.MP4": 100, "Sony/B.MP4": 100, "Sony/C.MP4": 100}}}
+    ign = sync.componer([], [rel], "elegidas")
+    loc = [{"rel": rel, "tamano": 100, "conflictos": []}]
+    def pend(*nombres):
+        return [{"name": f"{rel}/Sony/{n}", "size": 100} for n in nombres]
+
+    # Pendientes parciales o completos: el % es el mismo, porque en disco hay 1 de 3.
+    for p in (pend("C.MP4"), pend("A.MP4", "B.MP4", "C.MP4")):
+        e = sync.estados(loc, g, ign, p, [], listas_aca={rel: {"Sony/a.mp4": 100, "Sony/B.MP4": 40}})[rel]
+        assert (e["estado"], e["progreso"], e["listo"], e["total"]) == ("sincronizando", 33, 100, 300)
+
+    # Todo está en disco pero Syncthing todavía lo lista: está revisando, no bajando.
+    todo = {"Sony/A.MP4": 100, "Sony/B.MP4": 100, "Sony/C.MP4": 100}
+    e = sync.estados(loc, g, ign, pend("A.MP4", "B.MP4", "C.MP4"), [], listas_aca={rel: todo})[rel]
+    assert (e["estado"], e["progreso"]) == ("verificando", 100)
+
+    # Sin lista del disco (no debería pasar), cae a la cuenta con los pendientes.
+    e = sync.estados(loc, g, ign, pend("C.MP4"), [])[rel]
+    assert (e["estado"], e["progreso"]) == ("sincronizando", 66)
+
+
+def test_carpeta_revisando_no_dice_cuanto_falta():
+    ex = sync.explicar_carpeta({"paused": False}, {"state": "scanning", "needBytes": 10**10, "needTotalItems": 500})
+    assert ex["tipo"] == "ocupado" and "faltan bajar" not in ex["texto"]
+
+
 def test_borradas_del_otro_lado():
     assert sync.borradas_del_otro_lado(["a", "b", "c"], {"a": {}}, {"b"}) == ["b"]
 

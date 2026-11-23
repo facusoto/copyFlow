@@ -14,6 +14,7 @@ Object.assign(ICONOS, {
 const ESTADOS_SYNC = {
   al_dia: { clase: "ok", corto: "Al día" },
   sincronizando: { clase: "azul", corto: "Sincronizando" },
+  verificando: { clase: "azul", corto: "Revisando" },
   esperando: { clase: "azul", corto: "Esperando" },
   solo_aca: { clase: "gris", corto: "Solo acá" },
   solo_alla: { clase: "naranja", corto: "Solo allá" },
@@ -75,7 +76,7 @@ function pintarPuntos() {
   const s = P.datos?.sync;
   const prods = P.datos?.producciones || [];
   const malo = s && (!s.disponible || s.borradas?.length || prods.some((p) => p.sync?.estado === "conflictos"));
-  const ocupado = prods.some((p) => p.sync?.estado === "sincronizando");
+  const ocupado = prods.some((p) => ["sincronizando", "verificando"].includes(p.sync?.estado));
   const punto = $("#punto-sync");
   punto.hidden = !(malo || ocupado || s?.pausada);
   punto.className = `punto ${malo ? "rojo" : s?.pausada ? "gris" : "azul"}`;
@@ -95,7 +96,8 @@ function filtradas() {
     if (f.dispositivo && !(p.dispositivos || []).includes(f.dispositivo)) return false;
     if (f.estado === "sin_registro" && (p.con_registro || !p.sync?.aca && p.sync)) return false;
     if (f.estado === "sincronizadas" && !P.sel?.has(p.rel)) return false;
-    if (f.estado && !["sin_registro", "sincronizadas"].includes(f.estado) && p.sync?.estado !== f.estado) return false;
+    const estado = p.sync?.estado === "verificando" ? "sincronizando" : p.sync?.estado;
+    if (f.estado && !["sin_registro", "sincronizadas"].includes(f.estado) && estado !== f.estado) return false;
     if (n) {
       const pajar = normalizar([p.cliente, p.titulo, p.descripcion, ...(p.dispositivos || []), p.fecha, fecha(p.fecha)].join(" "));
       if (!pajar.includes(n)) return false;
@@ -165,7 +167,12 @@ function ladoHTML(p) {
   const e = ESTADOS_SYNC[s.estado] || { clase: "gris", corto: s.estado };
   const lado = (tiene, nombre, icono) => `<span class="lado${tiene ? " si" : ""}" title="${tiene ? "Está" : "No está"} en ${esc(nombre)}">${ic(icono)} ${tiene ? ic("check") : "—"}</span>`;
   return `<span class="lados">${lado(s.aca, "esta PC", "pc")}${lado(s.alla, otro(), "nube")}</span>
-    <span class="estado-sync ${e.clase}" title="${esc(s.texto)}">${esc(e.corto)}${s.estado === "sincronizando" && s.progreso != null ? ` ${s.progreso}%` : ""}</span>`;
+    <span class="estado-sync ${e.clase}" title="${esc(s.texto)}${s.total ? ` · ${bytes(s.listo)} de ${bytes(s.total)}` : ""}">${esc(e.corto)}${s.estado === "sincronizando" && s.progreso != null ? ` ${s.progreso}%` : ""}</span>`;
+}
+
+// Texto del avance: "8,2 GB de 23 GB (35%)".
+function avanceTexto(s) {
+  return s.total ? `${bytes(s.listo)} de ${bytes(s.total)} (${s.progreso}%)` : `${s.progreso}%`;
 }
 
 function tamanoDe(p) {
@@ -315,7 +322,7 @@ function renderDetalle() {
         <div class="${s.alla ? "si" : ""}">${ic("nube")}<b>${esc(otro())}</b><span>${s.alla ? bytes(s.tamano_alla) : "No está"}</span></div>
       </div>
       <p><b>${esc(s.texto)}.</b> ${explicarEstado(p)}</p>
-      ${s.estado === "sincronizando" && s.progreso != null ? `<div class="progreso chico"><div class="progreso-barra" style="width:${s.progreso}%"></div><span>${s.progreso}%</span></div>` : ""}
+      ${s.estado === "sincronizando" && s.progreso != null ? `<div class="progreso chico"><div class="progreso-barra" style="width:${s.progreso}%"></div><span>${avanceTexto(s)}</span></div>` : ""}
       ${dif ? `<ul class="det-dif">
         ${dif.falta_aca ? `<li>${ic("bajar")}<span>Acá faltan ${plural(dif.falta_aca, "archivo", "archivos")} (${bytes(dif.falta_aca_bytes)}) que tiene ${esc(otro())}.</span></li>` : ""}
         ${dif.falta_alla ? `<li>${ic("subir")}<span>A ${esc(otro())} le faltan ${plural(dif.falta_alla, "archivo", "archivos")} (${bytes(dif.falta_alla_bytes)}) que hay acá.</span></li>` : ""}
@@ -372,7 +379,9 @@ function explicarEstado(p) {
   const o = esc(otro());
   return {
     al_dia: `Está en las dos PCs y cada cambio viaja solo.`,
-    sincronizando: s.aca ? `Se está ${s.subiendo ? `enviando a ${o}` : "bajando"}.` : `Se está bajando desde ${o}.`,
+    sincronizando: `${s.aca && s.subiendo && !s.bajando ? `Se está enviando a ${o}.` : `Se está bajando desde ${o}.`}
+      Syncthing no copia una producción por vez: reparte los archivos de todas las elegidas, así que varias pueden avanzar a la vez o alguna quedar en 0% hasta que le toque.`,
+    verificando: `Los archivos de ${o} ya están en esta PC. Syncthing los está leyendo para confirmar que son iguales antes de darla por sincronizada; no baja nada. Con videos grandes puede tardar un rato.`,
     esperando: `Está elegida para sincronizar, pero ${o} todavía no la tiene. Se envía cuando se conecte.`,
     solo_aca: `${o} no la tiene. Si la sincronizás, se le envía.`,
     solo_alla: `Solo existe en ${o}. Si la sincronizás, se baja a esta PC.`,

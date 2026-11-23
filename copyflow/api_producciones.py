@@ -59,7 +59,11 @@ class ProduccionesSync:
                    "modo": self._config.sync_modo, "dias": self._config.sync_dias}
         if resumen["disponible"]:
             locales = {p["rel"]: p for p in datos["producciones"]}
-            comparar = {rel for rel in locales if rel in inst.globales and not sync.incluida(rel, inst.ignores)}
+            # Se listan del disco las que están en los dos lados sin sincronizarse (para compararlas)
+            # y las que se están bajando (para medir el avance con lo que ya llegó).
+            bajando = set(sync._por_produccion(inst.falta_aca))
+            comparar = {rel for rel in locales if rel in inst.globales
+                        and (rel in bajando or not sync.incluida(rel, inst.ignores))}
             listas = {rel: catalogo.listar_archivos(raiz / rel) for rel in comparar}
             est = sync.estados(datos["producciones"], inst.globales, inst.ignores, inst.falta_aca,
                                inst.falta_alla, otro, listas)

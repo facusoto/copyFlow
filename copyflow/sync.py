@@ -269,6 +269,11 @@ def explicar_carpeta(carpeta: dict, estado: dict | None) -> dict:
     if err:
         return {"tipo": "error", "texto": f"Error de Syncthing: {err}"}
     texto = ESTADOS.get(estado.get("state", ""), estado.get("state") or "Iniciando")
+    if estado.get("state") in ("scanning", "scan-waiting"):
+        # Mientras revisa, lo "pendiente" de Syncthing incluye archivos que ya están en disco y
+        # todavía no confirmó: no sirve para decir cuánto falta bajar.
+        return {"tipo": "ocupado", "texto": f"{texto} · confirma los archivos que ya están en esta PC; "
+                                            "lo que falta bajar se sabe cuando termine"}
     if estado.get("needBytes"):
         return {"tipo": "ocupado", "texto": f"{texto} · faltan bajar {estado.get('needTotalItems', 0)} elementos"}
     if estado.get("pullErrors"):
@@ -482,9 +487,42 @@ def _por_produccion(archivos: list[dict]) -> dict[str, list[int]]:
     return salida
 
 
+def _avance(e: dict, g: dict | None, lista_aca: dict[str, int] | None) -> str:
+    """Progreso de una producción que se está sincronizando. Completa e['progreso'], e['listo'] y
+    e['total'] (bytes) y devuelve el estado: 'sincronizando' o 'verificando'.
+
+    Lo bajado se mide contra el disco (archivos del índice global que ya están acá con el mismo
+    tamaño), no con la lista de pendientes de Syncthing: esa lista se arma de a poco mientras
+    Syncthing revisa la carpeta (por ejemplo después de cambiar el .stignore) y hace que el
+    porcentaje baje en vez de subir. Lo que se envía al otro sí sale de lo que él dice que le falta.
+    """
+    bajando, subiendo = e["bajando"], e["subiendo"]
+    total_g = (g or {}).get("tamano", 0)
+    if g and "lista" in g and lista_aca is not None and total_g:
+        aca = {k.casefold(): v for k, v in lista_aca.items()}
+        listo = sum(v for k, v in g["lista"].items() if aca.get(k.casefold()) == v)
+        e["listo"], e["total"] = listo, total_g
+        if listo >= total_g and not subiendo:
+            # Todo lo que tiene el otro ya está en disco: Syncthing solo lo está confirmando.
+            e["progreso"] = 100
+            return "verificando" if bajando else "sincronizando"
+        if not subiendo or bajando:
+            e["progreso"] = int(100 * listo / total_g)
+            return "sincronizando"
+    if subiendo and e["tamano_aca"]:
+        e["listo"], e["total"] = max(0, e["tamano_aca"] - subiendo), e["tamano_aca"]
+    elif total_g:
+        e["listo"], e["total"] = max(0, total_g - bajando), total_g
+    else:
+        return "sincronizando"
+    e["progreso"] = max(0, min(100, int(100 * e["listo"] / max(1, e["total"]))))
+    return "sincronizando"
+
+
 TEXTOS_ESTADO = {
     "al_dia": "En ambas, al día",
     "sincronizando": "Sincronizando",
+    "verificando": "Revisando lo que ya está en esta PC",
     "solo_aca": "Solo en esta PC",
     "solo_alla": "Solo en {otro}: se puede bajar",
     "en_ambas": "En ambas (no se sincroniza)",
@@ -519,14 +557,12 @@ def estados(locales: list[dict], globales: dict[str, dict], lineas_ignore: list[
              "conflictos": conflictos}
         if conflictos:
             estado = "conflictos"
-        elif inc and (rel in pend_aca or rel in pend_alla):
-            estado = "sincronizando"
-            total = max(e["tamano_alla"], e["tamano_aca"], 1)
-            e["progreso"] = max(0, min(100, int(100 * (1 - max(e["bajando"], e["subiendo"]) / total))))
+        elif inc and (rel in pend_aca or rel in pend_alla or (g and not l)):
+            estado = _avance(e, g, listas_aca.get(rel))
         elif inc and l and g:
             estado = "al_dia"
         elif inc:
-            estado = "esperando" if l else "sincronizando"
+            estado = "esperando"
         elif l and g:
             if rel in listas_aca and "lista" in g:
                 e["diferencia"] = comparar_listas(listas_aca[rel], g["lista"])

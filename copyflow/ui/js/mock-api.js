@@ -248,6 +248,8 @@
       sync: { rel, incluida: inc, aca: !!aca, alla: !!alla, tamano_aca: en(aca), tamano_alla: en(alla), bajando: 0, subiendo: 0,
         conflictos: extra.conflicto ? ["Sony/C0001.sync-conflict-20260401-120000-ABCDEFG.MP4"] : [], estado, texto: textos[estado],
         progreso: estado === "sincronizando" ? 35 : undefined,
+        listo: estado === "sincronizando" ? Math.round(en(alla || aca) * 0.35) : undefined,
+        total: estado === "sincronizando" ? en(alla || aca) : undefined,
         diferencia: d ? { falta_aca: d[0], falta_aca_bytes: en(d[3] || 0), falta_alla: d[1], falta_alla_bytes: en(d[2]), choques: extra.choques || 0,
           ejemplos_choques: extra.choques ? ["Sony/C0004.MP4"] : [], ejemplos_aca: [], ejemplos_alla: [] } : undefined },
     };
