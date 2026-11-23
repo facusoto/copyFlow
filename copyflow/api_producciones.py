@@ -90,7 +90,9 @@ class ProduccionesSync:
     def _revisar_borradas(self, inst: sync.Instantanea, est: dict) -> list[dict]:
         """Avisa si una producción que se sincronizaba desapareció del otro lado."""
         previo = self._leer_estado_sync()
-        incluidas = {rel for rel, e in est.items() if e["incluida"]} | set(previo.get("incluidas", []))
+        # Solo cuenta si se sincronizaba antes y se sigue sincronizando: si la dejaste de
+        # sincronizar vos, desaparece del índice global sin que nadie la haya borrado.
+        incluidas = {rel for rel in previo.get("incluidas", []) if sync.incluida(rel, inst.ignores)}
         nuevas = sync.borradas_del_otro_lado(previo.get("visto_global", []), inst.globales, incluidas)
         avisos = previo.get("avisos_borradas", [])
         versionado = ((inst.carpeta or {}).get("versioning") or {}).get("type", "")

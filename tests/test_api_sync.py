@@ -143,6 +143,14 @@ def test_aviso_si_el_otro_borra_una_sincronizada(api):
     assert api.producciones()["sync"]["borradas"] == []
 
 
+def test_sin_aviso_si_la_deje_de_sincronizar_yo(api):
+    api.producciones()
+    api.sync_aplicar({"modo": "elegidas", "elegidas": []})
+    mes = api._falso.arbol[0]["children"][0]["children"][0]
+    mes["children"] = [x for x in mes["children"] if x["name"] != "2026-11-21 - Sucursal Almagro"]
+    assert api.producciones()["sync"]["borradas"] == []
+
+
 def test_pausa_automatica_al_copiar(api, monkeypatch):
     api._config.sync_pausar_al_copiar = True
     api._copiando = True
