@@ -132,13 +132,18 @@ function toast(texto, error = false) {
 function mostrarVista(v) {
   S.vista = v;
   $("#vista-principal").hidden = v !== "principal";
+  $("#vista-producciones").hidden = v !== "producciones";
+  $("#vista-sync").hidden = v !== "sync";
   $("#vista-bienvenida").hidden = v !== "bienvenida";
   $("#vista-config").hidden = v !== "config";
-  $("#stepper").classList.toggle("oculto", v !== "principal");
+  $("#stepper").hidden = v !== "principal";
+  $("#pestanas").hidden = v === "bienvenida";
+  $$("#pestanas button").forEach((b) => b.classList.toggle("activa", b.dataset.vista === v));
   const b = $("#btn-config");
   b.hidden = v === "bienvenida";
   b.innerHTML = v === "config" ? `${ic("volver")} Volver` : `${ic("config")} Configuración`;
   renderBanda();
+  window.alMostrarVista?.(v);
 }
 
 const PASO = { tarjetas: 1, medios: 2, copia: 3, listo: 4 };
@@ -222,7 +227,13 @@ on("volumenes", (lista) => {
 });
 
 function manejarNuevas(nuevas) {
-  if (!nuevas.length || S.copiando || S.vista !== "principal" || modalAbierto) return;
+  if (!nuevas.length || S.copiando || modalAbierto) return;
+  if ((S.vista === "producciones" || S.vista === "sync") && ["tarjetas", "listo"].includes(S.pantalla)) {
+    // Conectaron una tarjeta mientras miraban producciones: ir a la ingesta.
+    mostrarVista("principal");
+    pantalla(S.pantalla);
+  }
+  if (S.vista !== "principal") return;
   if (!["tarjetas", "listo"].includes(S.pantalla)) return;
   const v = nuevas[0];
   if (S.prodAbierta && S.esperandoSiguiente) abrirTarjeta(v);
@@ -258,7 +269,8 @@ async function abrirTarjeta(v) {
   S.filtro = "todo";
   S.ultimoClick = null;
   S.esperandoSiguiente = false;
-  S.destino = S.prodAbierta && S.usarAbierta ? S.prodAbierta : null;
+  S.destino = S.destinoPendiente || (S.prodAbierta && S.usarAbierta ? S.prodAbierta : null);
+  S.destinoPendiente = null;
   // Si la cámara tiene la fecha mal configurada no se adivina: el usuario la tiene que escribir.
   const fechaInicial = res.fecha_sugerida || (res.fechas_dudosas.length ? "" : hoy());
   S.form = { cliente: "", fecha: fechaInicial, titulo: "", descripcion: "", carpeta: res.dispositivo.carpeta };
@@ -1155,6 +1167,7 @@ const GRUPOS = [
 
 async function abrirConfig() {
   if (S.copiando) { toast("Esperá a que termine la copia.", true); return; }
+  S.vistaPrevia = S.vista;
   const c = await api.obtener_config();
   S.conf = { ...c, ignorados: new Set(c.volumenes_ignorados) };
   mostrarVista("config");
@@ -1304,11 +1317,21 @@ function enlazarConfig() {
 }
 
 $("#btn-config").addEventListener("click", () => (S.vista === "config" ? entrarPrincipal() : abrirConfig()));
+$("#pestanas").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-vista]");
+  if (!b || S.vista === b.dataset.vista) return;
+  if (S.vista === "config") { entrarPrincipal(b.dataset.vista); return; }
+  mostrarVista(b.dataset.vista);
+  if (b.dataset.vista === "principal") pantalla(S.pantalla);
+});
 
 // ---------------------------------------------------------------- arranque
-async function entrarPrincipal() {
-  mostrarVista("principal");
+async function entrarPrincipal(vista) {
+  // Se arranca por Producciones; si hay una producción abierta o una copia, por la ingesta.
+  vista ||= S.vistaPrevia || (S.estado.produccion_abierta || S.escaneo || S.copiando ? "principal" : "producciones");
+  S.vistaPrevia = null;
   S.prodAbierta = S.estado.produccion_abierta;
+  mostrarVista(vista);
   if (!S.escaneo) pantalla("tarjetas"); else pantalla(S.pantalla);
   S.volumenes = await api.volumenes();
   renderTarjetas();
@@ -1324,5 +1347,4 @@ async function iniciar() {
   else entrarPrincipal();
 }
 
-if (window.pywebview?.api) iniciar();
-else window.addEventListener("pywebviewready", iniciar);
+// El arranque (iniciar) lo dispara producciones.js, que se carga después y completa la interfaz.
