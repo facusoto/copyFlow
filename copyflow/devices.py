@@ -80,7 +80,7 @@ def _listar_windows() -> list[Volumen]:
             nombre, numero = etiqueta.value, f"{s >> 16:04X}-{s & 0xFFFF:04X}"
             carpeta = _destino_subst(k32, raiz[:2])
             if carpeta:
-                # Unidad creada con `subst` (ej. "Simular tarjeta.bat"): hereda el serial y la
+                # Unidad creada con `subst` (ej. "herramientas\Simular tarjeta.bat"): hereda el serial y la
                 # etiqueta del disco real, así que se le da identidad propia para que no quede
                 # escondida si ese disco está ignorado.
                 tipo, nombre, numero = "simulada", Path(carpeta).name or carpeta, f"SUBST-{raiz[0]}"

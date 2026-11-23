@@ -1,10 +1,13 @@
-*.ai
-productora_audiovisual/app/utils/vericopy
-**/__pycache__/
-**/*.exe
-instance
+# Entorno y cachés
 .venv/
+**/__pycache__/
 .pytest_cache/
-vendor/
+
+# Lo que genera packaging/construir.py (ejecutable, zip) y ffmpeg descargado aparte
 build/
 dist/
+vendor/
+**/*.exe
+
+# Archivos de diseño
+*.ai
