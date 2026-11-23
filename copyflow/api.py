@@ -22,6 +22,7 @@ from pathlib import Path
 
 from . import __version__, clients, devices, ingest, naming, production, profiles, scanner
 from . import config as cfg
+from .api_producciones import ProduccionesSync
 from .preview import ServidorVistaPrevia
 from .thumbs import SIN_VENTANA, Miniaturas, buscar_ffmpeg
 
@@ -29,7 +30,7 @@ INTERVALO_TARJETAS = 1.5
 INTERVALO_PROGRESO = 0.15
 
 
-class Api:
+class Api(ProduccionesSync):
     def __init__(self, directorio_config: Path | None = None):
         self._dir = directorio_config
         self._config = cfg.cargar(directorio_config)
@@ -44,6 +45,7 @@ class Api:
         self._firma_volumenes = None
         self._activo = True
         self._servidor: ServidorVistaPrevia | None = None
+        self._iniciar_sync()
 
     # --- ciclo de vida (no expuesto) ------------------------------------------------------
 
@@ -52,6 +54,7 @@ class Api:
 
     def _al_iniciar(self) -> None:
         threading.Thread(target=self._vigilar_tarjetas, daemon=True).start()
+        threading.Thread(target=self._vigilar_sync, daemon=True).start()
 
     def _emitir(self, evento: str, datos) -> None:
         if self._ventana is None:
@@ -340,6 +343,8 @@ class Api:
             fin = {"completa": False, "cancelada": False, "error": str(e), "resumen": {}, "errores": []}
         finally:
             self._copiando = False
+        if fin["completa"]:
+            self._sync_tras_ingesta(prod)
         fin["produccion"] = self._info_produccion(production.Produccion.abrir(prod.ruta))
         fin["volumen"] = self._volumen_dict(self._volumen) if self._volumen else None
         fin["duracion_s"] = int(time.monotonic() - inicio)

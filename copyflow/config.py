@@ -50,6 +50,14 @@ class Config:
     subcarpetas_nueva_produccion: list[str] = field(default_factory=list)  # ej. ["Export", "Musica"]
     ffmpeg: str | None = None                     # None = buscar en PATH
     margen_fecha_dias: int = 365                  # material más viejo que esto = fecha dudosa
+    # --- sincronización (por PC: cada uno elige qué producciones tiene en su disco) ---
+    sync_modo: str | None = None                  # None = CopyFlow todavía no administra el .stignore
+    sync_elegidas: list[str] = field(default_factory=list)   # rutas relativas a la raíz, con "/"
+    sync_dias: int = 30
+    sync_pausar_al_copiar: bool = False
+    sync_pausar_con_resolve: bool = False
+    syncthing_exe: str | None = None
+    sin_ordenar_ignorados: list[str] = field(default_factory=list)
 
     @property
     def configurada(self) -> bool:

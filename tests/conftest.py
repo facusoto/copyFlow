@@ -57,3 +57,10 @@ def tarjeta_dji(tmp_path: Path) -> Path:
     escribir(t / "DCIM" / "DJI_001" / "DJI_0001.SRT", b"telemetria", dia)
     escribir(t / "DCIM" / "DJI_001" / "DJI_0002.JPG", b"foto", dia)
     return t
+
+
+@pytest.fixture(autouse=True)
+def sin_syncthing_real(monkeypatch):
+    """Los tests nunca hablan con el Syncthing de la PC donde corren."""
+    from copyflow import sync
+    monkeypatch.setattr(sync, "candidatos_config", lambda: [])
