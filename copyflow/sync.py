@@ -619,6 +619,9 @@ class Instantanea:
     globales: dict[str, dict] = field(default_factory=dict)
     falta_aca: list[dict] = field(default_factory=list)
     falta_alla: list[dict] = field(default_factory=list)
+    # True solo si se leyó el índice global. Con la carpeta pausada Syncthing no lo da, y
+    # `globales` queda vacío: eso NO quiere decir que el otro haya borrado todo.
+    con_global: bool = False
 
 
 def tomar_instantanea(st: Syncthing, raiz: str | Path, con_arbol: bool = True) -> Instantanea:
@@ -648,6 +651,7 @@ def tomar_instantanea(st: Syncthing, raiz: str | Path, con_arbol: bool = True) -
                            explicacion=explicar_carpeta(carpeta, estado), otros=otros, ignores=st.ignores(cid))
         if con_arbol and not carpeta.get("paused"):
             inst.globales = producciones_globales(st.arbol_global(cid))
+            inst.con_global = True
             if estado and estado.get("needTotalItems"):
                 inst.falta_aca = st.falta_aca(cid)
             for o in otros:

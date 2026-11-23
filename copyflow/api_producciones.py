@@ -94,26 +94,33 @@ class ProduccionesSync:
     def _revisar_borradas(self, inst: sync.Instantanea, est: dict) -> list[dict]:
         """Avisa si una producción que se sincronizaba desapareció del otro lado."""
         previo = self._leer_estado_sync()
-        # Solo cuenta si se sincronizaba antes y se sigue sincronizando: si la dejaste de
-        # sincronizar vos, desaparece del índice global sin que nadie la haya borrado.
-        incluidas = {rel for rel in previo.get("incluidas", []) if sync.incluida(rel, inst.ignores)}
-        nuevas = sync.borradas_del_otro_lado(previo.get("visto_global", []), inst.globales, incluidas)
         avisos = previo.get("avisos_borradas", [])
-        versionado = ((inst.carpeta or {}).get("versioning") or {}).get("type", "")
-        for rel in nuevas:
-            if not any(a["rel"] == rel for a in avisos):
-                papelera = Path(self._config.raiz) / ".stversions" / rel
-                avisos.append({"rel": rel, "cuando": time.strftime("%Y-%m-%dT%H:%M:%S"),
-                               "papelera": str(papelera) if versionado else None})
-        self._guardar_estado_sync(visto_global=sorted(inst.globales), avisos_borradas=avisos,
-                                  incluidas=sorted(rel for rel, e in est.items() if e["incluida"]))
+        if inst.con_global:
+            # Si volvió a aparecer en el índice global, nadie la borró (por ejemplo, avisos viejos
+            # que salieron con la carpeta pausada): el aviso se va solo.
+            avisos = [a for a in avisos if a["rel"] not in inst.globales]
+            # Solo cuenta si se sincronizaba antes y se sigue sincronizando: si la dejaste de
+            # sincronizar vos, desaparece del índice global sin que nadie la haya borrado.
+            incluidas = {rel for rel in previo.get("incluidas", []) if sync.incluida(rel, inst.ignores)}
+            nuevas = sync.borradas_del_otro_lado(previo.get("visto_global", []), inst.globales, incluidas)
+            for rel in nuevas:
+                if not any(a["rel"] == rel for a in avisos):
+                    avisos.append({"rel": rel, "cuando": time.strftime("%Y-%m-%dT%H:%M:%S")})
+            self._guardar_estado_sync(visto_global=sorted(inst.globales), avisos_borradas=avisos,
+                                      incluidas=sorted(rel for rel, e in est.items() if e["incluida"]))
+        # Sin índice global (carpeta pausada) no se puede saber qué hay del otro lado: no se
+        # compara ni se pisa lo último que se vio.
+        con_historial = bool(((inst.carpeta or {}).get("versioning") or {}).get("type"))
         for a in avisos:
-            a["en_papelera"] = bool(a.get("papelera") and Path(a["papelera"]).exists())
+            a["papelera"] = str(Path(self._config.raiz) / ".stversions" / a["rel"])
+            a["en_papelera"] = Path(a["papelera"]).exists()
+            a["con_historial"] = con_historial
         return avisos
 
     def _mantener_ventana(self, inst: sync.Instantanea, prods: list[dict]) -> None:
         """Modo "Últimos N días": a medida que pasan los días la lista cambia sola."""
-        if self._config.sync_modo != "ultimos" or not inst.carpeta:
+        # Sin índice global faltan las producciones que solo están del otro lado: no se toca nada.
+        if self._config.sync_modo != "ultimos" or not inst.carpeta or not inst.con_global:
             return
         sel = sync.leer_seleccion(inst.ignores)
         if not sel["administrado"]:

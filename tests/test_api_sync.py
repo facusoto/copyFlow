@@ -151,6 +151,25 @@ def test_sin_aviso_si_la_deje_de_sincronizar_yo(api):
     assert api.producciones()["sync"]["borradas"] == []
 
 
+def test_pausar_no_hace_creer_que_el_otro_borro_todo(api):
+    """Caso real: al abrir Resolve se pausa la carpeta, Syncthing deja de dar el índice global y
+    aparecían avisos de "Ezequiel borró…" para todas las producciones sincronizadas."""
+    api.producciones()
+    api._falso.carpeta["paused"] = True
+    assert api.producciones()["sync"]["borradas"] == []
+    api._falso.carpeta["paused"] = False
+    assert api.producciones()["sync"]["borradas"] == []     # al reanudar sigue todo ahí
+
+
+def test_avisos_viejos_se_van_si_la_produccion_sigue_alla(api):
+    api._guardar_estado_sync(avisos_borradas=[{"rel": ALMAGRO, "cuando": "2026-11-23T10:00:00"}])
+    api._falso.carpeta["paused"] = True
+    aviso = api.producciones()["sync"]["borradas"][0]        # pausada: no se puede saber, queda
+    assert aviso["con_historial"] and not aviso["en_papelera"]
+    api._falso.carpeta["paused"] = False
+    assert api.producciones()["sync"]["borradas"] == []      # está en el índice global: no se borró
+
+
 def test_pausa_automatica_al_copiar(api, monkeypatch):
     api._config.sync_pausar_al_copiar = True
     api._copiando = True

@@ -145,7 +145,9 @@ function renderAvisos() {
   for (const b of s.borradas || []) {
     av.push(`<div class="aviso aviso-error">${ic("alerta")}<div><b>${esc(otro())} borró “${esc(b.rel.split("/").pop())}”.</b>
       Como se sincronizaba, Syncthing la borra también acá.
-      ${b.en_papelera ? `Lo borrado quedó guardado en el historial de versiones: <code>${esc(b.papelera)}</code>.` : "No había historial de versiones activado: activalo en Sincronización para la próxima."}
+      ${b.en_papelera ? `Lo que se borró acá queda guardado en el historial de versiones: <code>${esc(b.papelera)}</code>.`
+        : b.con_historial ? "El historial de versiones está activado, pero todavía no hay nada guardado de esta producción."
+        : "No hay historial de versiones activado: activalo en Sincronización para la próxima."}
       <div class="acciones">${b.en_papelera ? `<button type="button" class="btn btn-chico" data-abrir-ruta="${esc(b.papelera)}">${ic("carpeta")} Abrir la copia guardada</button>` : ""}
       <button type="button" class="btn btn-chico" data-descartar="${esc(b.rel)}">Entendido</button></div></div></div>`);
   }
