@@ -29,6 +29,7 @@ copyflow/              el programa
   api_producciones.py    puente para Producciones y Sincronización
   catalogo.py            índice de producciones, bandeja "Sin ordenar"
   sync.py                Syncthing: API, .stignore administrado, estado en ambos lados
+  portadas.py            cuadros de los videos de cada producción (en .copyflow/portadas, se sincroniza)
   ingest.py              copia verificada (xxh3-128) de una tarjeta
   production.py          producción y su registro .copyflow/produccion.json
   scanner.py, devices.py, profiles.py, thumbs.py, preview.py   tarjetas, cámaras, miniaturas

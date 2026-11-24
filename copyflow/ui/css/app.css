@@ -562,6 +562,32 @@ kbd {
 }
 .pie-texto { flex: 1; font-size: 14.5px; }
 .rojo { color: var(--rojo); }
+/* Portadas: 16:9 siempre. Horizontales llenan el cuadro; verticales van enteras sobre negro. */
+.portada { position: relative; aspect-ratio: 16 / 9; background: #111; overflow: hidden; }
+.portada img.capa { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .9s ease; }
+.portada img.capa.vertical { object-fit: contain; }
+.portada img.capa.ver { opacity: 1; }
+.portada img.capa:not([src]) { display: none; }
+.portada.vacia { background: #EEF0EC; display: grid; place-items: center; }
+.portada-vacia { display: inline-flex; align-items: center; gap: 6px; color: #9AA09A; font-size: 13px; }
+.portada-vacia svg.ic { width: 26px; height: 26px; }
+.ptarjetas { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.ptarjeta {
+  position: relative; background: #fff; border: 1.5px solid var(--linea); border-radius: 10px; overflow: hidden; cursor: pointer;
+}
+.ptarjeta:hover { border-color: var(--azul); }
+.ptarjeta:focus-visible { outline: 3px solid var(--azul); outline-offset: 1px; }
+.ptarjeta.abierta { border-color: var(--texto); box-shadow: 0 0 0 2px var(--naranja); }
+.ptarjeta.cambiada .ptarjeta-pie { background: var(--amarillo-suave); }
+.ptarjeta .pfila-barra { position: relative; inset: auto; display: block; height: 3px; border-radius: 0; }
+.ptarjeta-pie { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 8px 10px; }
+.ptarjeta-texto { min-width: 0; }
+.ptarjeta-texto b { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ptarjeta-texto small { color: var(--texto-2); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.det-portada { position: relative; margin: -18px -18px 14px; }
+.det-portada .portada { border-radius: calc(var(--radio) - 2px) calc(var(--radio) - 2px) 0 0; }
+.det-otras { position: absolute; right: 8px; bottom: 8px; background: rgba(0,0,0,.55); color: #fff; border-radius: 8px; opacity: 0; transition: opacity .2s; }
+.det-portada:hover .det-otras, .det-otras:focus-visible { opacity: 1; }
 .cal-prod .cal-dia { min-height: 72px; }
 .cal-prod .cal-dia .etq { display: flex; align-items: center; }
 .cal-prod .cal-panel-dia { margin-top: 14px; }

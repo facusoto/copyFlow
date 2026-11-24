@@ -244,7 +244,9 @@
     return {
       rel, nombre: `${f} - ${titulo}`, cliente, fecha: f, titulo, descripcion: extra.desc || "", dispositivos: disp,
       tamano: en(aca), archivos: Math.round(aca * 40), con_registro: !!extra.registro || (abierta && abierta.titulo === titulo),
-      ingestas: extra.registro ? 2 : 0, ingestas_incompletas: 0, conflictos: extra.conflicto ? ["Sony/C0001.sync-conflict-20260401-120000-ABCDEFG.MP4"] : [],
+      ingestas: extra.registro ? 2 : 0, ingestas_incompletas: 0,
+      // portadas: casi todas tienen; algunas todavía no (para ver el estado vacío)
+      portadas: titulo.length % 5 === 0 ? [] : ["00", "11", "22", "33", "44", "55"].slice(0, 3 + (titulo.length % 4)).map((x, i) => `${x}${String(titulo.length * 7 + i).padStart(10, "0")}.jpg`), conflictos: extra.conflicto ? ["Sony/C0001.sync-conflict-20260401-120000-ABCDEFG.MP4"] : [],
       sync: { rel, incluida: inc, aca: !!aca, alla: !!alla, tamano_aca: en(aca), tamano_alla: en(alla), bajando: 0, subiendo: 0,
         conflictos: extra.conflicto ? ["Sony/C0001.sync-conflict-20260401-120000-ABCDEFG.MP4"] : [], estado, texto: textos[estado],
         progreso: estado === "sincronizando" ? 35 : undefined,
@@ -311,6 +313,29 @@
     },
     async crear_registro(rel, desc) { const b = BASE.find((x) => relDe(x[0], x[1], x[2]) === rel); b[7] = { ...b[7], registro: true, desc }; return { ok: true }; },
     async guardar_descripcion(rel, desc) { const b = BASE.find((x) => relDe(x[0], x[1], x[2]) === rel); b[7] = { ...b[7], registro: true, desc }; return { ok: true }; },
+    // Portadas simuladas: un "cuadro" dibujado (algunas verticales, como de celular).
+    async portada(rel, nombre) {
+      const n = parseInt(nombre.slice(0, 2), 16);
+      const vertical = n % 3 === 2;
+      const c = document.createElement("canvas");
+      [c.width, c.height] = vertical ? [405, 720] : [720, 405];
+      const g = c.getContext("2d");
+      let h = 0;
+      for (const ch of rel) h = (h * 31 + ch.charCodeAt(0)) % 360;
+      const gr = g.createLinearGradient(0, 0, c.width, c.height);
+      gr.addColorStop(0, `hsl(${(h + n * 40) % 360} 45% 35%)`);
+      gr.addColorStop(1, `hsl(${(h + n * 40 + 60) % 360} 50% 15%)`);
+      g.fillStyle = gr; g.fillRect(0, 0, c.width, c.height);
+      g.fillStyle = "rgba(255,255,255,.85)"; g.font = "600 34px sans-serif";
+      g.fillText(rel.split("/").pop().slice(13), 24, c.height - 60);
+      g.font = "22px sans-serif"; g.fillText(`${vertical ? "vertical" : "horizontal"} · cuadro ${n}`, 24, c.height - 26);
+      await new Promise((r) => setTimeout(r, 80));
+      return c.toDataURL("image/jpeg", 0.8);
+    },
+    async regenerar_portadas(rel) {
+      setTimeout(() => emitir("portadas", { rel, nombres: ["0a", "1b", "2c", "3d"].map((x) => `${x}${Math.random().toString(16).slice(2, 12).padEnd(10, "0")}.jpg`) }), 1500);
+      return { ok: true };
+    },
     async mover_sin_ordenar(rel, nueva) { sinOrdenar = sinOrdenar.filter((s) => s.rel !== rel); return { ok: true, rel: nueva }; },
     async ignorar_sin_ordenar(rel) { sinOrdenar = sinOrdenar.filter((s) => s.rel !== rel); return { ok: true }; },
     async descartar_aviso_borrada() { params.delete("borrada"); return true; },

@@ -20,7 +20,7 @@ from dataclasses import asdict
 from datetime import date
 from pathlib import Path
 
-from . import __version__, clients, devices, ingest, naming, production, profiles, scanner
+from . import __version__, catalogo, clients, devices, ingest, naming, production, profiles, scanner
 from . import config as cfg
 from .api_producciones import ProduccionesSync
 from .preview import ServidorVistaPrevia
@@ -55,6 +55,7 @@ class Api(ProduccionesSync):
     def _al_iniciar(self) -> None:
         threading.Thread(target=self._vigilar_tarjetas, daemon=True).start()
         threading.Thread(target=self._vigilar_sync, daemon=True).start()
+        threading.Thread(target=self._vigilar_portadas, daemon=True).start()
 
     def _emitir(self, evento: str, datos) -> None:
         if self._ventana is None:
@@ -345,6 +346,8 @@ class Api(ProduccionesSync):
             self._copiando = False
         if fin["completa"]:
             self._sync_tras_ingesta(prod)
+            # Material nuevo: portadas nuevas que lo incluyan (se arman en segundo plano).
+            self._pedir_portadas(catalogo.rel_de(self._config.raiz, prod.ruta), reemplazar=True)
         fin["produccion"] = self._info_produccion(production.Produccion.abrir(prod.ruta))
         fin["volumen"] = self._volumen_dict(self._volumen) if self._volumen else None
         fin["duracion_s"] = int(time.monotonic() - inicio)

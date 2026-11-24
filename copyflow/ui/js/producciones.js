@@ -130,7 +130,96 @@ function renderProducciones() {
   if (P.modo === "calendario") renderCalendarioProd(); else renderLista();
   renderDetalle();
   renderPie();
+  activarPortadas();
 }
+
+// ---------------------------------------------------------------- portadas
+// Cuadros sacados de los videos de cada producción (los arma el programa en segundo plano y se
+// guardan en .copyflow/portadas, que se sincroniza). Se piden de a una y quedan en memoria.
+const PORTADAS = new Map();          // "rel|nombre" -> data URI (o Promise mientras llega)
+const PORT_IDX = new Map();          // rel -> índice de la que se está mostrando
+
+function portadaURI(rel, nombre) {
+  const k = `${rel}|${nombre}`;
+  if (!PORTADAS.has(k)) PORTADAS.set(k, api.portada(rel, nombre).then((u) => (PORTADAS.set(k, u), u)).catch(() => null));
+  return Promise.resolve(PORTADAS.get(k));
+}
+
+const PORT_VERTICAL = new Set();     // data URIs de portadas verticales
+
+function portadaHTML(p, clase = "") {
+  const nombres = p.portadas || [];
+  const hay = nombres.length;
+  const armando = P.datos?.portada_en_curso === p.rel;
+  // Si la que toca ya está en memoria se dibuja directo (sin fundido): así el refresco de la
+  // lista cada 15 s no hace parpadear las imágenes.
+  const actual = hay ? PORTADAS.get(`${p.rel}|${nombres[(PORT_IDX.get(p.rel) || 0) % hay]}`) : null;
+  const ya = typeof actual === "string" ? actual : null;
+  return `<div class="portada ${clase}${hay ? "" : " vacia"}" data-portada="${esc(p.rel)}">
+    <img alt="" class="capa${ya ? ` ver${PORT_VERTICAL.has(ya) ? " vertical" : ""}` : ""}"${ya ? ` src="${ya}" data-uri="${ya}"` : ""}><img alt="" class="capa">
+    ${hay ? "" : `<span class="portada-vacia">${armando ? `${ic("refrescar")} Armando portadas…` : p.sync && !p.sync.aca ? "Sin portada todavía" : ic("video")}</span>`}
+  </div>`;
+}
+
+// Muestra en `el` la portada número `i` de la producción, con fundido.
+async function mostrarPortada(el, i) {
+  const p = P.datos?.producciones.find((x) => x.rel === el.dataset.portada);
+  const nombres = p?.portadas || [];
+  if (!nombres.length) return;
+  i = ((i % nombres.length) + nombres.length) % nombres.length;
+  const uri = await portadaURI(p.rel, nombres[i]);
+  if (!uri || !el.isConnected) return;
+  const [a, b] = el.querySelectorAll("img.capa");
+  const visible = a.classList.contains("ver") ? a : b.classList.contains("ver") ? b : null;
+  const siguiente = visible === a ? b : a;
+  if (visible && visible.dataset.uri === uri) return;
+  siguiente.onload = () => {
+    const vertical = siguiente.naturalHeight > siguiente.naturalWidth;
+    if (vertical) PORT_VERTICAL.add(uri);
+    siguiente.classList.toggle("vertical", vertical);
+    siguiente.classList.add("ver");
+    visible?.classList.remove("ver");
+  };
+  siguiente.dataset.uri = uri;
+  siguiente.src = uri;
+}
+
+function activarPortadas() {
+  $$("#vista-producciones .portada:not(.vacia)").forEach((el) => mostrarPortada(el, PORT_IDX.get(el.dataset.portada) || 0));
+}
+
+// Cada pocos segundos cambian algunas de las que están a la vista (no todas a la vez); la del
+// detalle cambia a ritmo fijo.
+let vueltaPortadas = 0;
+setInterval(() => {
+  if (document.hidden || S.vista !== "producciones") return;
+  vueltaPortadas++;
+  const alto = window.innerHeight;
+  const conVarias = (rel) => (P.datos?.producciones.find((x) => x.rel === rel)?.portadas || []).length > 1;
+  const visibles = $$("#pr-lista .portada:not(.vacia)").filter((el) => {
+    const r = el.getBoundingClientRect();
+    return r.bottom > 0 && r.top < alto && r.width && conVarias(el.dataset.portada);
+  });
+  const cambiar = new Set();
+  for (let n = Math.min(visibles.length, Math.max(1, Math.ceil(visibles.length / 4))); n > 0; n--) {
+    cambiar.add(visibles.splice(Math.floor(Math.random() * visibles.length), 1)[0].dataset.portada);
+  }
+  if (P.detalle && vueltaPortadas % 2 === 0 && conVarias(P.detalle)) cambiar.add(P.detalle);
+  for (const rel of cambiar) {
+    PORT_IDX.set(rel, (PORT_IDX.get(rel) || 0) + 1);
+    // la misma producción puede estar en la grilla y en el detalle: se cambian juntas
+    $$("#vista-producciones .portada").filter((x) => x.dataset.portada === rel).forEach((x) => mostrarPortada(x, PORT_IDX.get(rel)));
+  }
+}, 3500);
+
+on("portadas", ({ rel, nombres }) => {
+  const p = P.datos?.producciones.find((x) => x.rel === rel);
+  if (!p) return;
+  p.portadas = nombres;
+  if (P.datos.portada_en_curso === rel) P.datos.portada_en_curso = null;
+  PORT_IDX.set(rel, 0);
+  renderProducciones();
+});
 
 function renderAvisos() {
   const s = P.datos.sync;
@@ -220,8 +309,26 @@ function renderLista() {
     const lista = grupos.get(k);
     const total = lista.reduce((a, p) => a + (tamanoDe(p) || 0), 0);
     return `<div class="pgrupo"><h3>${esc(P.modo === "mes" ? mesLargo(k) : k)} <small>${plural(lista.length, "producción", "producciones")} · ${bytes(total)}</small></h3>
-      ${lista.map((p) => filaHTML(p, P.modo === "mes")).join("")}</div>`;
+      ${P.modo === "portadas" ? `<div class="ptarjetas">${lista.map(tarjetaHTML).join("")}</div>` : lista.map((p) => filaHTML(p, P.modo === "mes")).join("")}</div>`;
   }).join("");
+}
+
+// Vista "Portadas": la imagen arriba y el nombre abajo. Mismos datos y mismo tilde que la fila.
+function tarjetaHTML(p) {
+  const marcada = P.sel?.has(p.rel);
+  const bloqueo = !syncOk() || modoSync() === "todo" || (todoSincroniza() && !P.datos.sync.seleccion.administrado) || enVentana(p);
+  const s = p.sync;
+  const e = s ? ESTADOS_SYNC[s.estado] || { clase: "gris", corto: s.estado } : null;
+  return `<div class="ptarjeta${P.detalle === p.rel ? " abierta" : ""}${marcada !== P.base.has(p.rel) ? " cambiada" : ""}" data-rel="${esc(p.rel)}" tabindex="0">
+    ${portadaHTML(p)}
+    ${s?.estado === "sincronizando" && s.progreso != null ? `<span class="pfila-barra"><i style="width:${s.progreso}%"></i></span>` : ""}
+    <div class="ptarjeta-pie">
+      <label class="pfila-check" title="${marcada ? "Se sincroniza" : "No se sincroniza"}"><input type="checkbox"${marcada ? " checked" : ""}${bloqueo ? " disabled" : ""} aria-label="Sincronizar ${esc(p.titulo)}"></label>
+      <div class="ptarjeta-texto"><b title="${esc(p.titulo)}">${esc(p.titulo)}</b>
+        <small>${fecha(p.fecha)}${tamanoDe(p) ? ` · ${bytes(tamanoDe(p))}` : ""}</small></div>
+      ${e ? `<span class="estado-sync ${e.clase}" title="${esc(s.texto)}">${esc(e.corto)}${s.estado === "sincronizando" && s.progreso != null ? ` ${s.progreso}%` : ""}</span>` : ""}
+    </div>
+  </div>`;
 }
 
 // ---------------------------------------------------------------- calendario (mismo diseño que el de la ingesta)
@@ -275,7 +382,7 @@ function renderCalendarioProd() {
 async function abrirDetalle(rel) {
   P.detalle = rel;
   P.det = null;
-  $$("#pr-lista .pfila").forEach((f) => f.classList.toggle("abierta", f.dataset.rel === rel));
+  $$("#pr-lista .pfila, #pr-lista .ptarjeta").forEach((f) => f.classList.toggle("abierta", f.dataset.rel === rel));
   renderDetalle();
   const p = P.datos.producciones.find((x) => x.rel === rel);
   if (p && (!p.sync || p.sync.aca)) {
@@ -284,7 +391,37 @@ async function abrirDetalle(rel) {
   }
 }
 
+// La lista se refresca cada 15 s y redibuja el detalle: lo que el usuario está escribiendo en la
+// descripción (y dónde está el cursor) tiene que sobrevivir a eso.
+function guardarBorrador() {
+  const t = $("#det-desc");
+  if (!t) return;
+  const rel = t.dataset.rel;
+  const p = P.datos?.producciones.find((x) => x.rel === rel);
+  const guardado = (P.det?.rel === rel ? P.det?.ficha?.descripcion : null) ?? p?.descripcion ?? "";
+  P.borrador = t.value !== guardado || document.activeElement === t
+    ? { rel, valor: t.value, foco: document.activeElement === t, ini: t.selectionStart, fin: t.selectionEnd, scroll: t.scrollTop }
+    : null;
+}
+
+function restaurarBorrador() {
+  const b = P.borrador;
+  const t = $("#det-desc");
+  if (!b || !t || b.rel !== P.detalle) return;
+  t.value = b.valor;
+  t.dispatchEvent(new Event("input"));
+  if (b.foco) { t.focus(); t.setSelectionRange(b.ini, b.fin); }
+  t.scrollTop = b.scroll;
+}
+
 function renderDetalle() {
+  guardarBorrador();
+  pintarDetalle();
+  restaurarBorrador();
+  $$("#pr-detalle .portada:not(.vacia)").forEach((el) => mostrarPortada(el, PORT_IDX.get(el.dataset.portada) || 0));
+}
+
+function pintarDetalle() {
   const cont = $("#pr-detalle");
   const p = P.datos?.producciones.find((x) => x.rel === P.detalle);
   if (!p) {
@@ -313,6 +450,8 @@ function renderDetalle() {
   const tarjetas = (d?.tarjetas || []).filter((t) => t.completa);
   const incompletas = (d?.tarjetas || []).filter((t) => !t.completa).length;
   cont.innerHTML = `
+    ${(p.portadas || []).length || !s || s.aca ? `<div class="det-portada">${portadaHTML(p, "grande")}
+      ${!s || s.aca ? `<button type="button" class="btn-icono det-otras" id="det-portadas" title="Sacar otros cuadros de los videos">${ic("refrescar")}</button>` : ""}</div>` : ""}
     <div class="det-cab">
       <div><div class="det-cliente">${esc(p.cliente)} · ${fechaLarga(p.fecha)} de ${p.fecha.slice(0, 4)}</div><h2>${esc(p.titulo)}</h2></div>
       <button type="button" class="btn-icono" id="det-cerrar" title="Cerrar">${ic("cruz")}</button>
@@ -335,7 +474,7 @@ function renderDetalle() {
     </div>` : ""}
     ${!s || s.aca ? `<div class="det-bloque">
       <h4>Descripción</h4>
-      <textarea class="entrada" id="det-desc" rows="3" placeholder="¿Qué se grabó? ¿Dónde?">${esc(d?.ficha?.descripcion ?? p.descripcion)}</textarea>
+      <textarea class="entrada" id="det-desc" data-rel="${esc(p.rel)}" rows="3" placeholder="¿Qué se grabó? ¿Dónde?">${esc(d?.ficha?.descripcion ?? p.descripcion)}</textarea>
       <div class="det-acciones-chicas"><button type="button" class="btn btn-chico" id="det-guardar-desc" hidden>Guardar descripción</button></div>
       ${(p.dispositivos || []).length ? `<h4>Dispositivos</h4><div class="chips">${p.dispositivos.map((x) => `<span class="mini-chip grande">${esc(x)}</span>`).join("")}</div>` : ""}
       <h4>Ingestas</h4>
@@ -356,6 +495,11 @@ function renderDetalle() {
   $("#det-sumar")?.addEventListener("click", () => sumarTarjeta(p));
   $("#det-sync")?.addEventListener("click", () => { alternarSel(p.rel); renderProducciones(); });
   $("#det-registro")?.addEventListener("click", () => crearRegistro(p));
+  $("#det-portadas")?.addEventListener("click", async () => {
+    const r = await api.regenerar_portadas(p.rel);
+    if (r.error) { toast(r.error, true); return; }
+    toast(`${ic("check")} Sacando otros cuadros de los videos. Aparecen en unos segundos.`);
+  });
   const desc = $("#det-desc");
   desc?.addEventListener("input", () => ($("#det-guardar-desc").hidden = desc.value === (d?.ficha?.descripcion ?? p.descripcion)));
   $("#det-guardar-desc")?.addEventListener("click", async () => {
@@ -575,12 +719,12 @@ $("#pr-refrescar").addEventListener("click", () => cargarProducciones());
 $("#vista-producciones").addEventListener("click", (e) => {
   const chk = e.target.closest(".pfila-check input");
   if (chk) {
-    alternarSel(chk.closest(".pfila").dataset.rel);
+    alternarSel(chk.closest(".pfila, .ptarjeta").dataset.rel);
     renderProducciones();
     return;
   }
   if (e.target.closest(".pfila-check")) return;
-  const fila = e.target.closest(".pfila");
+  const fila = e.target.closest("#pr-lista .pfila, #pr-lista .ptarjeta");
   if (fila) { abrirDetalle(fila.dataset.rel); return; }
   const ir = e.target.closest("[data-ir]");
   if (ir) { mostrarVista(ir.dataset.ir); return; }
@@ -591,12 +735,12 @@ $("#vista-producciones").addEventListener("click", (e) => {
   if (e.target.closest("#pr-ver-sin-ordenar")) abrirSinOrdenar();
 });
 $("#pr-lista").addEventListener("keydown", (e) => {
-  const fila = e.target.closest(".pfila");
+  const fila = e.target.closest(".pfila, .ptarjeta");
   if (!fila) return;
   if (e.key === "Enter") { e.preventDefault(); abrirDetalle(fila.dataset.rel); }
   if (e.key === "ArrowDown" || e.key === "ArrowUp") {
     e.preventDefault();
-    const filas = $$("#pr-lista .pfila");
+    const filas = $$("#pr-lista .pfila, #pr-lista .ptarjeta");
     filas[filas.indexOf(fila) + (e.key === "ArrowDown" ? 1 : -1)]?.focus();
   }
 });

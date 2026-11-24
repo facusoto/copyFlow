@@ -11,11 +11,13 @@ import threading
 import time
 from pathlib import Path
 
-from . import catalogo, naming, sync
+from . import catalogo, naming, portadas, sync
 from . import config as cfg
 from .config import directorio_config, escribir_json_atomico
+from .thumbs import buscar_ffmpeg
 
 INTERVALO_VIGILANCIA_SYNC = 5.0
+INTERVALO_PORTADAS = 60.0
 
 
 class ProduccionesSync:
@@ -24,6 +26,12 @@ class ProduccionesSync:
         self._st = sync.Syncthing()
         self._sync_lock = threading.Lock()
         self._pausa_auto: str | None = self._leer_estado_sync().get("pausada_por_copyflow")
+        # Portadas: pedidos explícitos (rel -> reemplazar) y producciones donde no salió ninguna.
+        self._cola_portadas: dict[str, bool] = {}
+        self._portadas_fallidas: set[str] = set()
+        self._portadas_lock = threading.Lock()
+        self._portadas_despertar = threading.Event()
+        self._portada_en_curso: str | None = None
 
     # --- estado persistente de esta PC ---------------------------------------------------------
     def _ruta_estado_sync(self) -> Path:
@@ -84,6 +92,10 @@ class ProduccionesSync:
                     "ingestas": 0, "ingestas_incompletas": 0, "conflictos": g["conflictos"], "sync": est.get(rel),
                 })
             datos["producciones"].sort(key=lambda f: (f["fecha"], f["cliente"].lower(), f["titulo"].lower()), reverse=True)
+        for p in datos["producciones"]:
+            p["portadas"] = portadas.listar(raiz, p["rel"])
+        datos["portada_en_curso"] = self._portada_en_curso
+        if resumen["disponible"]:
             resumen["borradas"] = self._revisar_borradas(inst, est)
             self._mantener_ventana(inst, datos["producciones"])
             resumen["libre"] = sync.espacio_libre(raiz)
@@ -345,6 +357,73 @@ class ProduccionesSync:
             self._config.sync_pausar_con_resolve = bool(datos["pausar_con_resolve"])
         cfg.guardar(self._config, self._dir)
         return {"ok": True}
+
+    # --- portadas -------------------------------------------------------------------------------
+    def portada(self, rel: str, nombre: str) -> str | None:
+        """Data URI de una portada (la interfaz las pide de a una y las guarda)."""
+        if not self._config.configurada:
+            return None
+        return portadas.leer(self._config.raiz, rel, nombre)
+
+    def regenerar_portadas(self, rel: str) -> dict:
+        """Pide portadas nuevas para una producción (reemplazan a las actuales cuando estén)."""
+        if not self._config.configurada or not (Path(self._config.raiz) / rel).is_dir():
+            return {"error": "Esta producción no está en esta PC: las portadas las arma la PC que tiene los videos."}
+        if not buscar_ffmpeg(self._config.ffmpeg):
+            return {"error": "No encontré ffmpeg para sacar los cuadros de los videos."}
+        self._pedir_portadas(rel, reemplazar=True)
+        return {"ok": True}
+
+    def _pedir_portadas(self, rel: str, reemplazar: bool) -> None:
+        with self._portadas_lock:
+            self._cola_portadas[rel] = self._cola_portadas.get(rel, False) or reemplazar
+            self._portadas_fallidas.discard(rel)
+        self._portadas_despertar.set()
+
+    def _ocupado_para_portadas(self) -> bool:
+        """No se compite por el disco ni la CPU mientras se copia una tarjeta o se edita en Resolve."""
+        return self._copiando or sync.proceso_abierto()
+
+    def _siguiente_portada(self) -> tuple[str, bool] | None:
+        with self._portadas_lock:
+            if self._cola_portadas:
+                rel = next(iter(self._cola_portadas))
+                return rel, self._cola_portadas.pop(rel)
+        raiz = Path(self._config.raiz)
+        # Automático: la producción más nueva de esta PC que todavía no tenga ninguna portada
+        # (ni hecha acá ni llegada de la otra PC).
+        for f in sorted(catalogo.indexar(raiz, self._config.carpetas_no_cliente, medir_disco=False).producciones,
+                        key=lambda f: f.fecha, reverse=True):
+            if f.rel not in self._portadas_fallidas and not portadas.listar(raiz, f.rel):
+                return f.rel, False
+        return None
+
+    def _vigilar_portadas(self) -> None:
+        while self._activo:
+            hubo = False
+            try:
+                ffmpeg = buscar_ffmpeg(self._config.ffmpeg)
+                if self._config.configurada and ffmpeg and not self._ocupado_para_portadas():
+                    sig = self._siguiente_portada()
+                    if sig:
+                        rel, reemplazar = sig
+                        self._portada_en_curso = rel
+                        try:
+                            n = portadas.generar(ffmpeg, self._config.raiz, rel, reemplazar=reemplazar)
+                        finally:
+                            self._portada_en_curso = None
+                        if n:
+                            self._emitir("portadas", {"rel": rel, "nombres": portadas.listar(self._config.raiz, rel)})
+                        else:
+                            self._portadas_fallidas.add(rel)
+                        hubo = True
+            except Exception:
+                logging.exception("portadas")
+            if not hubo:
+                self._portadas_despertar.wait(INTERVALO_PORTADAS)
+                self._portadas_despertar.clear()
+            else:
+                time.sleep(1)
 
     # --- automatismos ----------------------------------------------------------------------------
     def _sync_tras_ingesta(self, prod) -> None:
