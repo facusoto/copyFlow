@@ -19,6 +19,8 @@ La app tiene tres pestañas: **Producciones** (inicio: todo lo que hay en la ra�
 **Ingesta** (copiar tarjetas) y **Sincronización** (qué producciones tiene esta PC, historial,
 pausas). Si algo falla, el registro queda en `%LOCALAPPDATA%\copyFlow\copyflow.log`.
 
+Qué entra al proyecto y qué no, y lo que viene después: [ALCANCE.md](ALCANCE.md).
+
 ## Qué hay en cada carpeta
 
 ```
