@@ -136,6 +136,10 @@ def _archivos(ruta: Path) -> list[Path]:
 def ficha(raiz: Path | str, ruta: Path, medir_disco: bool = True) -> Ficha:
     """Ficha de una carpeta de producción, con o sin manifiesto."""
     raiz = Path(raiz)
+    try:
+        sin_unir = production.unir_conflictos(ruta)
+    except (OSError, ValueError, KeyError):
+        sin_unir = []
     prod = production.Produccion.abrir(ruta)
     rel = rel_de(raiz, ruta)
     dispositivos = [d.name for d in _subdirs(ruta) if not d.name.startswith(".")]
@@ -146,6 +150,7 @@ def ficha(raiz: Path | str, ruta: Path, medir_disco: bool = True) -> Ficha:
               ingestas_incompletas=sum(1 for i in prod.ingestas if not i.get("completa")))
     if medir_disco:
         f.tamano, f.archivos, f.conflictos = medir(ruta)
+    f.conflictos += [f"{production.DIR_META}/{n}" for n in sin_unir]
     return f
 
 
@@ -310,7 +315,10 @@ def guardar_descripcion(raiz: Path | str, rel: str, descripcion: str) -> Ficha:
     prod = production.Produccion.abrir(ruta)
     if not prod.ruta_manifiesto.exists():
         return crear_registro(raiz, rel, descripcion)
-    prod.descripcion = descripcion.strip()
+    nueva = descripcion.strip()
+    if nueva != prod.descripcion.strip():
+        production.recordar_descripcion(prod, prod.descripcion)
+    prod.descripcion = nueva
     prod.guardar()
     return ficha(raiz, ruta)
 

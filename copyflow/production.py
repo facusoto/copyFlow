@@ -31,6 +31,9 @@ class Produccion:
     titulo: str
     descripcion: str = ""
     ingestas: list[dict] = field(default_factory=list)
+    # Campos que esta versión no conoce (de una versión más nueva en la otra PC): se guardan
+    # tal cual para no borrarlos al agregar una tarjeta.
+    extra: dict = field(default_factory=dict)
 
     @property
     def nombre(self) -> str:
@@ -42,7 +45,7 @@ class Produccion:
 
     def guardar(self) -> None:
         self.ruta_manifiesto.parent.mkdir(parents=True, exist_ok=True)
-        escribir_json_atomico(self.ruta_manifiesto, {
+        escribir_json_atomico(self.ruta_manifiesto, self.extra | {
             "version": 1,
             "cliente": self.cliente,
             "fecha": self.fecha.isoformat(),
@@ -76,14 +79,82 @@ class Produccion:
         manifiesto = ruta / DIR_META / ARCHIVO_MANIFIESTO
         if manifiesto.exists():
             d = json.loads(manifiesto.read_text(encoding="utf-8"))
+            extra = {k: v for k, v in d.items() if k not in _CAMPOS}
             return cls(ruta, d["cliente"], date.fromisoformat(d["fecha"]), d["titulo"],
-                       d.get("descripcion", ""), d.get("ingestas", []))
+                       d.get("descripcion", ""), d.get("ingestas", []), extra)
         leido = naming.leer_nombre_produccion(ruta.name)
         if not leido:
             raise ValueError(f"'{ruta.name}' no es una carpeta de producción (AAAA-MM-DD - Título).")
         fecha, titulo = leido
         cliente = ruta.parents[2].name if len(ruta.parents) >= 3 else ""
         return cls(ruta, cliente, fecha, titulo)
+
+
+_CAMPOS = {"version", "cliente", "fecha", "titulo", "descripcion", "ingestas"}
+MARCA_CONFLICTO = ".sync-conflict-"
+
+
+def unir_conflictos(ruta: Path | str) -> list[str]:
+    """Une al registro las copias `produccion.sync-conflict-*.json` que deja Syncthing cuando
+    las dos PCs lo tocaron a la vez (por ejemplo: una agregó una tarjeta y la otra cambió la
+    descripción). Nada se pierde: se juntan las ingestas de las dos y los campos que falten.
+
+    Solo se borra la copia si quedó todo adentro. Si las dos descripciones son distintas no se
+    puede elegir sola: queda la del registro, la copia se deja y se devuelve su nombre para
+    avisarle a quien mira.
+    """
+    meta = Path(ruta) / DIR_META
+    copias = sorted(meta.glob(f"produccion{MARCA_CONFLICTO}*.json")) if meta.is_dir() else []
+    if not copias:
+        return []
+    prod = Produccion.abrir(ruta)
+    pendientes: list[str] = []
+    cambio = False
+    for copia in copias:
+        try:
+            otra = json.loads(copia.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            pendientes.append(copia.name)
+            continue
+        ids = {_clave_ingesta(i) for i in prod.ingestas}
+        for ing in otra.get("ingestas", []):
+            if _clave_ingesta(ing) not in ids:
+                prod.ingestas.append(ing)
+                ids.add(_clave_ingesta(ing))
+                cambio = True
+        for k, v in otra.items():
+            if k not in _CAMPOS and k not in prod.extra:
+                prod.extra[k] = v
+                cambio = True
+        desc = (otra.get("descripcion") or "").strip()
+        vieja = desc in prod.extra.get(CAMPO_DESCRIPCIONES_ANTERIORES, [])   # la otra no la cambió
+        if desc and not prod.descripcion.strip():
+            prod.descripcion, cambio = desc, True
+        elif desc and desc != prod.descripcion.strip() and not vieja:
+            pendientes.append(copia.name)
+            continue
+        copia.unlink(missing_ok=True)
+    if cambio:
+        prod.ingestas.sort(key=lambda i: i.get("inicio") or "")
+        prod.guardar()
+    return pendientes
+
+
+CAMPO_DESCRIPCIONES_ANTERIORES = "descripciones_anteriores"
+
+
+def recordar_descripcion(prod: Produccion, anterior: str) -> None:
+    """Guarda la descripción que se reemplaza. Si después llega un conflicto de Syncthing con
+    esa misma descripción, la otra PC no la cambió (solo agregó una tarjeta): no hay que avisar."""
+    anterior = (anterior or "").strip()
+    if not anterior:
+        return
+    lista = [d for d in prod.extra.get(CAMPO_DESCRIPCIONES_ANTERIORES, []) if d != anterior]
+    prod.extra[CAMPO_DESCRIPCIONES_ANTERIORES] = (lista + [anterior])[-10:]
+
+
+def _clave_ingesta(i: dict) -> str:
+    return i.get("id") or f"{i.get('inicio')}|{i.get('huella')}|{i.get('origen')}"
 
 
 def crear(raiz: Path | str, cliente: str, fecha: date, titulo: str | None,

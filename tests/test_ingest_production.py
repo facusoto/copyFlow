@@ -6,7 +6,7 @@ from datetime import date
 
 import pytest
 
-from copyflow import ingest, production, profiles, scanner
+from copyflow import catalogo, ingest, production, profiles, scanner
 from copyflow.config import PERFILES_POR_DEFECTO
 from conftest import escribir
 
@@ -142,3 +142,61 @@ def test_stignore(raiz):
     assert ingest.asegurar_stignore(raiz)
     assert not ingest.asegurar_stignore(raiz)
     assert (raiz / ".stignore").read_text(encoding="utf-8").splitlines() == ["/.copyflow-tmp"]
+
+
+def test_campos_desconocidos_se_conservan_al_guardar(raiz, prod):
+    """Si una versión más nueva agregó campos al registro, esta no los borra al guardar."""
+    d = json.loads(prod.ruta_manifiesto.read_text(encoding="utf-8"))
+    d["entregables"] = [{"id": "e1", "nombre": "Reel"}]
+    prod.ruta_manifiesto.write_text(json.dumps(d), encoding="utf-8")
+    p = production.Produccion.abrir(prod.ruta)
+    p.agregar_ingesta({"id": "x", "completa": True})
+    assert json.loads(prod.ruta_manifiesto.read_text(encoding="utf-8"))["entregables"] == [{"id": "e1", "nombre": "Reel"}]
+
+
+def _conflicto(prod, cambios: dict, nombre="produccion.sync-conflict-20261126-101010-ABCDEFG.json"):
+    d = json.loads(prod.ruta_manifiesto.read_text(encoding="utf-8")) | cambios
+    ruta = prod.ruta_manifiesto.with_name(nombre)
+    ruta.write_text(json.dumps(d), encoding="utf-8")
+    return ruta
+
+
+def test_conflicto_del_registro_junta_las_ingestas_de_las_dos_pcs(raiz, prod):
+    prod.agregar_ingesta({"id": "aca", "inicio": "2026-11-26T10:00:00", "completa": True})
+    # La otra PC agregó otra tarjeta a la vez; Syncthing dejó su versión al lado.
+    copia = _conflicto(prod, {"ingestas": [{"id": "alla", "inicio": "2026-11-26T09:00:00", "completa": True}],
+                              "entregables": ["de una versión nueva"]})
+    assert production.unir_conflictos(prod.ruta) == []
+    p = production.Produccion.abrir(prod.ruta)
+    assert [i["id"] for i in p.ingestas] == ["alla", "aca"]
+    assert p.extra["entregables"] == ["de una versión nueva"]
+    assert not copia.exists()
+
+
+def test_conflicto_con_descripciones_distintas_no_elige_solo(raiz, prod):
+    prod.descripcion = "La mía"
+    prod.guardar()
+    copia = _conflicto(prod, {"descripcion": "La del otro", "ingestas": [{"id": "alla", "completa": True}]})
+    assert production.unir_conflictos(prod.ruta) == [copia.name]
+    p = production.Produccion.abrir(prod.ruta)
+    assert p.descripcion == "La mía" and [i["id"] for i in p.ingestas] == ["alla"]
+    assert copia.exists()
+    f = catalogo.ficha(raiz, prod.ruta)
+    assert f".copyflow/{copia.name}" in f.conflictos
+
+
+def test_conflicto_sin_cambio_de_descripcion_del_otro_lado_no_avisa(raiz, prod):
+    """Yo cambio la descripción mientras la otra PC (versión vieja) agrega una tarjeta: su copia
+    trae la descripción de antes, que ya no vale. Se juntan solas, sin aviso."""
+    rel = catalogo.rel_de(raiz, prod.ruta)
+    catalogo.guardar_descripcion(raiz, rel, "Primera")
+    vieja = json.loads(prod.ruta_manifiesto.read_text(encoding="utf-8"))
+    catalogo.guardar_descripcion(raiz, rel, "Segunda")
+    copia = prod.ruta_manifiesto.with_name("produccion.sync-conflict-20261126-110000-EZE.json")
+    # La versión vieja no conoce 'descripciones_anteriores' y lo borra al guardar.
+    vieja.pop("descripciones_anteriores", None)
+    copia.write_text(json.dumps(vieja | {"ingestas": [{"id": "de-eze", "completa": True}]}), encoding="utf-8")
+    assert production.unir_conflictos(prod.ruta) == []
+    p = production.Produccion.abrir(prod.ruta)
+    assert p.descripcion == "Segunda" and [i["id"] for i in p.ingestas] == ["de-eze"]
+    assert not copia.exists()

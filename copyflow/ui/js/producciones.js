@@ -470,7 +470,7 @@ function pintarDetalle() {
         ${dif.choques ? `<li class="rojo">${ic("alerta")}<span>${plural(dif.choques, "archivo tiene", "archivos tienen")} el mismo nombre y distinto tamaño en cada lado (ej. <code>${esc(dif.ejemplos_choques[0])}</code>). Si la sincronizás, Syncthing se queda con el más nuevo y guarda el otro como <code>.sync-conflict</code>.</span></li>` : ""}
       </ul>` : ""}
       ${s.conflictos?.length ? `<div class="aviso aviso-error">${ic("alerta")}<div><b>${plural(s.conflictos.length, "archivo en conflicto", "archivos en conflicto")}.</b> Los dos lados lo cambiaron a la vez; Syncthing guardó las dos versiones. Abrí la carpeta, quedate con la buena y borrá la otra.
-        <ul class="lista-errores">${s.conflictos.slice(0, 6).map((c) => `<li>${esc(c)}</li>`).join("")}</ul></div></div>` : ""}
+        <ul class="lista-errores">${s.conflictos.slice(0, 6).map((c) => `<li>${c.startsWith(".copyflow/") ? `La descripción se cambió en las dos PCs: quedó esta; la otra está en <code>${esc(c)}</code>` : esc(c)}</li>`).join("")}</ul></div></div>` : ""}
     </div>` : ""}
     ${!s || s.aca ? `<div class="det-bloque">
       <h4>Descripción</h4>
