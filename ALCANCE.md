@@ -16,6 +16,38 @@ Una función nueva entra si le agrega algo a la producción. Si no, no entra.
 - **Sincronización:** qué producción está en qué PC, con Syncthing.
 - **Portadas:** cuadros de los videos de cada producción.
 
+## Para la v1: ejecutable autónomo
+
+El objetivo es un `.exe` con todo adentro, que no necesite Syncthing instalado de antes.
+
+1. **Bandeja e inicio con Windows.**
+   - Cerrar la ventana la esconde en la bandeja; el menú del ícono ofrece Abrir, Pausar sincronización y Salir.
+   - Una opción de la configuración lo hace arrancar con Windows, solo para el usuario y escondido en la bandeja.
+   - Solo puede haber una copia abierta: si se abre de nuevo, se muestra la ventana que ya estaba.
+2. **ffmpeg incluido.** Ya viene en el `.exe`. Solo la versión que corre desde el código lo busca en la PC.
+3. **Syncthing propio.**
+   - `syncthing.exe` va dentro del paquete (licencia MPL 2.0).
+   - Su configuración vive aparte, en `%LOCALAPPDATA%\copyFlow\syncthing`.
+   - Arranca sin consola junto con CopyFlow y se cierra prolijo con "Salir".
+   - El panel queda solo en `127.0.0.1`, con una clave que genera CopyFlow.
+   - No se actualiza solo: viaja con cada versión de CopyFlow.
+   - Plan B: si no puede usar el suyo, funciona con un Syncthing instalado, como hasta ahora.
+4. **Adoptar la instalación existente.**
+   - Se copian la identidad (`cert.pem`/`key.pem`) y la configuración, así se mantiene el mismo ID y el otro no tiene que volver a enlazar.
+   - Se apaga el arranque automático del Syncthing viejo; nunca pueden correr los dos con la misma identidad.
+   - Antes de hacer nada se muestra qué se copia y qué se apaga, y el usuario lo confirma.
+   - Hay que revisar primero la versión instalada, porque la 2.x cambió su base de datos.
+5. **Asistente de PC nueva en Sincronización.** Los pasos se hacen en este orden:
+   1. Nombre de la PC o de la persona, que también sirve para saber quién hizo cada cosa.
+   2. El código propio, con un botón Copiar y, si suma, un QR.
+   3. Se pega el código del otro, y el otro acepta o rechaza la conexión desde CopyFlow.
+   4. Al llegar la carpeta compartida, se elige dónde va la raíz.
+   5. La carpeta se crea en pausa y recién se arranca después de escribir el `.stignore` sin ninguna producción elegida. Así una PC nueva no baja todo de golpe. La Papelera queda puesta como versionado.
+6. **Panel de Syncthing.** No se borra: queda escondido detrás de un "Abrir panel avanzado" para emergencias.
+
+Orden: bandeja → Syncthing propio, probado con una configuración de prueba → asistente → adopción
+en la PC real, con confirmación, y `.exe` nuevo.
+
 ## Nivel 2: lo próximo (uso interno, dos PCs)
 
 1. **Entregables y archivo final.**
